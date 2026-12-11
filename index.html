@@ -771,13 +771,22 @@ function mergeIntoState(remoteC, remoteE){
   S.ahda.forEach(function(a){ byId[a.id] = a; });
   remoteC.forEach(function(rc){
     var local = byId[rc.id];
-    if (!local) { var fresh = fromRow(rc); S.ahda.push(fresh); byId[fresh.id] = fresh; return; }
-    if ((rc.updated_at || '') > (local.updatedAt || '')) {
-      var m = fromRow(rc);
-      local.project = m.project; local.number = m.number; local.note = m.note;
-      local.holder = m.holder; local.amount = m.amount;
-      local.from = m.from; local.to = m.to; local.cash = m.cash; local.updatedAt = m.updatedAt;
+    var m = fromRow(rc);
+    var remoteEmpty = !m.project && !m.holder && !num(m.amount);
+    if (!local) {
+      if (remoteEmpty) return;
+      S.ahda.push(m); byId[m.id] = m; return;
     }
+    var localEmpty = isEmptyAhda(local);
+    if (remoteEmpty && !localEmpty) return;
+    if (localEmpty && !remoteEmpty) {
+      /* take the server copy */
+    } else if ((rc.updated_at || '') <= (local.updatedAt || '')) {
+      return;
+    }
+    local.project = m.project; local.number = m.number; local.note = m.note;
+    local.holder = m.holder; local.amount = m.amount;
+    local.from = m.from; local.to = m.to; local.cash = m.cash; local.updatedAt = m.updatedAt;
   });
   var hostOf = {};
   S.ahda.forEach(function(a){ (a.rows || []).forEach(function(r){ hostOf[r.id] = a; }); });
@@ -803,12 +812,12 @@ function mergeIntoState(remoteC, remoteE){
 
 function pushState(remoteC, remoteE){
   remoteC = remoteC || []; remoteE = remoteE || [];
-  var cRows = S.ahda.map(toRow);
+  var cRows = S.ahda.filter(function(a){ return !isEmptyAhda(a); }).map(toRow);
   var eRows = [];
   S.ahda.forEach(function(a){ (a.rows || []).forEach(function(r){ eRows.push(expToRow(a, r)); }); });
 
   var localC = {};
-  cRows.forEach(function(r){ localC[r.id] = 1; });
+  S.ahda.forEach(function(a){ localC[a.id] = 1; });
   var dropC = remoteC.map(function(r){ return r.id; }).filter(function(id){ return !localC[id]; });
 
   var chain = Promise.resolve();
