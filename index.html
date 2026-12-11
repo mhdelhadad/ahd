@@ -639,5 +639,13 @@ if (!S.reportMonth) S.reportMonth = defaultReportMonth(S);
 render();
 saveState();
 </script>
+<script>
+/* تشغيل وضع أوفلاين: تسجيل الـservice worker */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});
+  });
+}
+</script>
 </body>
 </html>
