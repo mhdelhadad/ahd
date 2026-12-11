@@ -148,7 +148,7 @@ function emptyAhda(id){
   return { id: id, project: '', number: '', note: '', holder: '', amount: 0, from: '', to: '', cash: '', rows: [], updatedAt: new Date().toISOString() };
 }
 function defaultState(){
-  return { v: 1, sel: 'a1', reportMonth: '', pFrom: isoDaysAgo(6), pTo: todayIso(), ahda: [emptyAhda('a1')] };
+  return { v: 1, sel: 'a1', reportMonth: '', pFrom: isoDaysAgo(6), pTo: todayIso(), deleted: { exp: [] }, ahda: [emptyAhda('a1')] };
 }
 function isoDaysAgo(n){
   var d = new Date();
@@ -367,6 +367,7 @@ function loadState(){
     if (!parsed.reportMonth) parsed.reportMonth = defaultReportMonth(parsed);
     if (!parsed.pFrom) parsed.pFrom = isoDaysAgo(6);
     if (!parsed.pTo) parsed.pTo = todayIso();
+    if (!parsed.deleted || !parsed.deleted.exp) parsed.deleted = { exp: [] };
     return parsed;
   } catch (e) {
     storageOk = false;
@@ -555,6 +556,9 @@ document.addEventListener('click', function(event){
   else if (act === 'del') {
     if (confirming !== id) { confirming = id; render(); return; }
     m.rows = (m.rows || []).filter(function(r){ return r.id !== id; });
+    if (!S.deleted) S.deleted = { exp: [] };
+    if (!S.deleted.exp) S.deleted.exp = [];
+    if (S.deleted.exp.indexOf(id) < 0) S.deleted.exp.push(id);
     if (editing === id) editing = '';
     confirming = ''; saveState(); render();
   }
@@ -974,7 +978,9 @@ function mergeIntoState(remoteC, remoteE){
   });
   var hostOf = {};
   S.ahda.forEach(function(a){ (a.rows || []).forEach(function(r){ hostOf[r.id] = a; }); });
+  var tomb = (S.deleted && S.deleted.exp) || [];
   remoteE.forEach(function(re){
+    if (tomb.indexOf(re.id) >= 0) return;
     var mapped = expFromRow(re);
     var host = hostOf[re.id];
     if (host) {
@@ -1017,7 +1023,9 @@ function pushState(remoteC, remoteE){
 
   var localE = {};
   eRows.forEach(function(r){ localE[r.id] = 1; });
+  var tombE = (S.deleted && S.deleted.exp) || [];
   var dropE = remoteE.map(function(r){ return r.id; }).filter(function(id){ return !localE[id]; });
+  tombE.forEach(function(id){ if (dropE.indexOf(id) < 0) dropE.push(id); });
   dropE.forEach(function(id){
     chain = chain.then(function(){
       return sbFetch('/rest/v1/expenses?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
@@ -1026,6 +1034,10 @@ function pushState(remoteC, remoteE){
   chain = chain.then(function(){
     if (!eRows.length) return null;
     return sbFetch('/rest/v1/expenses?on_conflict=id', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' }, body: eRows });
+  });
+  chain = chain.then(function(){
+    if (S.deleted) S.deleted.exp = [];
+    return null;
   });
   return chain;
 }
