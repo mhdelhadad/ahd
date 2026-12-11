@@ -112,6 +112,11 @@
     body.print-report #report > .no-print { display: none !important; }
     body.print-report #report { margin: 0; }
   }
+.syncbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; background: #f3efe6; border: 1px solid #e0dacb; border-radius: 12px; padding: 10px 12px; margin: 0 0 14px; font-size: 13px; color: #5a5348; }
+.syncbar .syncmsg { flex: 1 1 220px; line-height: 1.5; }
+.syncbar .syncform { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.syncbar input { font: inherit; padding: 7px 10px; border: 1px solid #d6cfc0; border-radius: 8px; background: #fff; width: 150px; max-width: 45vw; }
+.syncbar .mini { margin: 0; }
 </style>
 </head>
 <body>
@@ -119,6 +124,10 @@
 <script>
 /* ===== CORE-START ===== */
 var KEY = 'ahd.v1';
+/* ===== إعدادات المزامنة ===== */
+var SB_URL = 'https://fdwcwygrkzupcnhyjgvg.supabase.co';
+var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZkd2N3eWdya3p1cGNuaHlqZ3ZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwMDM3MzMsImV4cCI6MjExMjU3OTczM30.USteY4IhfpvunVvWleJOjCAwvydwnh17WU3VQmytFDo';
+var AUTH_KEY = 'ahd.auth.v1';
 var CATS = ['مواد بناء وتوريدات','عمالة ويوميات','مقاول باطن','معدات وأدوات','إيجار معدات','نقل ومواصلات','وقود ومحروقات','كهرباء ومياه','صيانة وتصليحات','أمن وسلامة','مصاريف إدارية وقرطاسية','ضيافة ونثريات','مصاريف بنكية ورسوم','أخرى'];
 
 function uid(){ return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
@@ -128,7 +137,7 @@ function dmy(iso){ if (!iso || String(iso).indexOf('-') < 0) return 'بدون ت
 function todayIso(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 
 function emptyAhda(id){
-  return { id: id, project: '', holder: '', amount: 0, from: '', to: '', cash: '', rows: [] };
+  return { id: id, project: '', holder: '', amount: 0, from: '', to: '', cash: '', rows: [], updatedAt: new Date().toISOString() };
 }
 function defaultState(){
   return { v: 1, sel: 'a1', reportMonth: '', ahda: [emptyAhda('a1')] };
@@ -356,6 +365,7 @@ function saveState(){
   } catch (e) {
     storageOk = false;
   }
+  queueSync();
   var el = document.getElementById('saved');
   if (el) el.textContent = storageOk ? 'محفوظ على الجهاز ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : 'مش قادر أحفظ على الجهاز';
 }
@@ -402,9 +412,10 @@ function render(){
   var reconHtml = reconBlock(t);
 
   app.innerHTML =
+    syncBarHtml() +
     '<h1>عهد المشروع ومصروفاتها</h1>' +
     '<p class="fact" id="fact">' + (t.spent > 0 ? 'الفاضل في العهدة ' + money(t.remaining) + ' ج.م' : '') + '</p>' +
-    '<p class="intro">سجّل كل مصروف بيخرج من العهدة، والسجل بيحسب الفاضل بعد كل حركة، وفي الآخر تقرير شهري بكل المصروفات. كل الأرقام بتتخزن على جهازك.</p>' +
+    '<p class="intro">سجّل كل مصروف بيخرج من العهدة، والسجل بيحسب الفاضل بعد كل حركة، وفي الآخر تقرير شهري بكل المصروفات. بيتخزن على جهازك، ولما تسجل دخول بيتزامن على السحابة.</p>' +
     (!storageOk ? '<div class="banner">المتصفح ده مش بيسمح بالحفظ، فالأرقام هتضيع لو قفلت الصفحة. انسخ الملخص قبل ما تقفل.</div>' : '') +
     '<h2>العهد</h2>' +
     '<div class="chips">' + chips + '</div>' +
@@ -493,7 +504,8 @@ function addExpense(){
     cat: document.getElementById('f-cat').value,
     amt: Math.round(amt * 100) / 100,
     rec: (document.getElementById('f-rec').value || '').trim(),
-    note: (document.getElementById('f-note').value || '').trim()
+    note: (document.getElementById('f-note').value || '').trim(),
+    updatedAt: new Date().toISOString()
   };
   if (!m.rows) m.rows = [];
   if (editing) {
@@ -544,6 +556,9 @@ document.addEventListener('click', function(event){
   else if (act === 'rpt-copy') { copyText(monthlyText(S, S.reportMonth), 'اتنسخ تقرير الشهر'); }
   else if (act === 'rpt-print') { printReport(); }
   else if (act === 'print') { window.print(); }
+  else if (act === 'login') { doLogin(); }
+  else if (act === 'logout') { clearSession(); lastSyncAt = ''; setSyncState('local'); render(); toast('خرجت من الحساب — البيانات لسه محفوظة على الجهاز'); }
+  else if (act === 'sync') { syncNow(true); }
 });
 
 document.addEventListener('input', function(event){
@@ -559,6 +574,7 @@ document.addEventListener('input', function(event){
     var active = document.querySelector('.chip[aria-pressed="true"]');
     if (active) active.textContent = m.project ? m.project : 'عهدة';
   }
+  m.updatedAt = new Date().toISOString();
   queueSave();
   refreshNumbers();
 });
@@ -634,10 +650,268 @@ function toast(msg){
   el._t = setTimeout(function(){ el.style.opacity = '0'; }, 2200);
 }
 
+
+/* ===== المزامنة مع Supabase ===== */
+var session = null;
+var syncTimer = null;
+var syncing = false;
+var syncState = 'local';
+var lastSyncAt = '';
+
+function loadSession(){
+  try { var raw = window.localStorage.getItem(AUTH_KEY); if (!raw) return null; var s = JSON.parse(raw); return (s && s.access_token) ? s : null; } catch (e) { return null; }
+}
+function saveSession(s){ session = s; try { window.localStorage.setItem(AUTH_KEY, JSON.stringify(s)); } catch (e) {} }
+function clearSession(){ session = null; try { window.localStorage.removeItem(AUTH_KEY); } catch (e) {} }
+
+function sbFetch(path, opts){
+  opts = opts || {};
+  var h = { 'apikey': SB_KEY, 'Content-Type': 'application/json' };
+  if (session && session.access_token) h['Authorization'] = 'Bearer ' + session.access_token;
+  if (opts.headers) for (var k in opts.headers) if (Object.prototype.hasOwnProperty.call(opts.headers, k)) h[k] = opts.headers[k];
+  return fetch(SB_URL + path, {
+    method: opts.method || 'GET',
+    headers: h,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    cache: 'no-store'
+  });
+}
+
+function ensureToken(){
+  if (!session) return Promise.resolve(false);
+  if (session.expires_at && Date.now() < session.expires_at - 60000) return Promise.resolve(true);
+  if (!session.refresh_token) return Promise.resolve(false);
+  return fetch(SB_URL + '/auth/v1/token?grant_type=refresh_token', {
+    method: 'POST',
+    headers: { 'apikey': SB_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: session.refresh_token })
+  }).then(function(r){
+    if (!r.ok) return false;
+    return r.json().then(function(j){
+      saveSession({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.now() + (j.expires_in || 3600) * 1000, email: (j.user && j.user.email) || session.email });
+      return true;
+    });
+  }).catch(function(){ return false; });
+}
+
+function signIn(email, password){
+  return fetch(SB_URL + '/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    headers: { 'apikey': SB_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email, password: password })
+  }).then(function(r){
+    return r.json().catch(function(){ return {}; }).then(function(j){
+      if (!r.ok) throw new Error(j.error_description || j.msg || j.error || 'الإيميل أو الباسورد مش صح');
+      saveSession({ access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.now() + (j.expires_in || 3600) * 1000, email: (j.user && j.user.email) || email });
+      return syncNow(true);
+    });
+  });
+}
+
+function doLogin(){
+  var e = (document.getElementById('sb-email') || {}).value || '';
+  var p = (document.getElementById('sb-pass') || {}).value || '';
+  e = e.trim();
+  if (!e || !p) { toast('اكتب الإيميل والباسورد'); return; }
+  setSyncState('syncing');
+  signIn(e, p).then(function(){
+    render();
+    toast('تم تسجيل الدخول — البيانات بتتزامن');
+  }).catch(function(err){
+    setSyncState('error');
+    toast(err && err.message ? err.message : 'الدخول مش ناجح');
+    render();
+  });
+}
+
+function toRow(a){
+  return {
+    id: a.id,
+    project: a.project || '',
+    holder: a.holder || '',
+    amount: num(a.amount),
+    date_from: a.from || null,
+    date_to: a.to || null,
+    cash: (a.cash === '' || a.cash == null) ? null : num(a.cash),
+    updated_at: a.updatedAt || new Date().toISOString()
+  };
+}
+function fromRow(r){
+  return { id: r.id, project: r.project || '', holder: r.holder || '', amount: num(r.amount), from: r.date_from || '', to: r.date_to || '', cash: (r.cash == null ? '' : num(r.cash)), rows: [], updatedAt: r.updated_at };
+}
+function expToRow(a, r){
+  return { id: r.id, custody_id: a.id, date: r.date || null, description: r.desc || '', category: r.cat || '', amount: num(r.amt), receipt_no: r.rec || '', notes: r.note || '', updated_at: r.updatedAt || new Date().toISOString() };
+}
+function expFromRow(x){
+  return { id: x.id, date: x.date || '', desc: x.description || '', cat: x.category || '', amt: num(x.amount), rec: x.receipt_no || '', note: x.notes || '', updatedAt: x.updated_at };
+}
+function isEmptyAhda(a){
+  return !a.project && !a.holder && !num(a.amount) && !(a.rows || []).length;
+}
+
+function mergeIntoState(remoteC, remoteE){
+  remoteC = remoteC || []; remoteE = remoteE || [];
+  if (remoteC.length) S.ahda = (S.ahda || []).filter(function(a){ return !isEmptyAhda(a); });
+  var byId = {};
+  S.ahda.forEach(function(a){ byId[a.id] = a; });
+  remoteC.forEach(function(rc){
+    var local = byId[rc.id];
+    if (!local) { var fresh = fromRow(rc); S.ahda.push(fresh); byId[fresh.id] = fresh; return; }
+    if ((rc.updated_at || '') > (local.updatedAt || '')) {
+      var m = fromRow(rc);
+      local.project = m.project; local.holder = m.holder; local.amount = m.amount;
+      local.from = m.from; local.to = m.to; local.cash = m.cash; local.updatedAt = m.updatedAt;
+    }
+  });
+  var hostOf = {};
+  S.ahda.forEach(function(a){ (a.rows || []).forEach(function(r){ hostOf[r.id] = a; }); });
+  remoteE.forEach(function(re){
+    var mapped = expFromRow(re);
+    var host = hostOf[re.id];
+    if (host) {
+      (host.rows || []).forEach(function(r){
+        if (r.id === re.id && (re.updated_at || '') > (r.updatedAt || '')) {
+          r.date = mapped.date; r.desc = mapped.desc; r.cat = mapped.cat;
+          r.amt = mapped.amt; r.rec = mapped.rec; r.note = mapped.note; r.updatedAt = mapped.updatedAt;
+        }
+      });
+      return;
+    }
+    var target = byId[re.custody_id];
+    if (target) { if (!target.rows) target.rows = []; target.rows.push(mapped); }
+  });
+  if (!S.ahda.length) S.ahda = [emptyAhda('a1')];
+  if (!findMeta(S, S.sel)) S.sel = S.ahda[0].id;
+  if (!S.reportMonth) S.reportMonth = defaultReportMonth(S);
+}
+
+function pushState(remoteC, remoteE){
+  remoteC = remoteC || []; remoteE = remoteE || [];
+  var cRows = S.ahda.map(toRow);
+  var eRows = [];
+  S.ahda.forEach(function(a){ (a.rows || []).forEach(function(r){ eRows.push(expToRow(a, r)); }); });
+
+  var localC = {};
+  cRows.forEach(function(r){ localC[r.id] = 1; });
+  var dropC = remoteC.map(function(r){ return r.id; }).filter(function(id){ return !localC[id]; });
+
+  var chain = Promise.resolve();
+  dropC.forEach(function(id){
+    chain = chain.then(function(){
+      return sbFetch('/rest/v1/custodies?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
+    });
+  });
+  chain = chain.then(function(){
+    if (!cRows.length) return null;
+    return sbFetch('/rest/v1/custodies?on_conflict=id', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' }, body: cRows });
+  });
+
+  var localE = {};
+  eRows.forEach(function(r){ localE[r.id] = 1; });
+  var dropE = remoteE.map(function(r){ return r.id; }).filter(function(id){ return !localE[id]; });
+  dropE.forEach(function(id){
+    chain = chain.then(function(){
+      return sbFetch('/rest/v1/expenses?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
+    });
+  });
+  chain = chain.then(function(){
+    if (!eRows.length) return null;
+    return sbFetch('/rest/v1/expenses?on_conflict=id', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' }, body: eRows });
+  });
+  return chain;
+}
+
+function syncNow(){
+  if (!session) { setSyncState('local'); return Promise.resolve(); }
+  if (syncing) return Promise.resolve();
+  if (!navigator.onLine) { setSyncState('offline'); return Promise.resolve(); }
+  syncing = true;
+  setSyncState('syncing');
+  var remoteC = [], remoteE = [];
+  return ensureToken().then(function(ok){
+    if (!ok) { clearSession(); setSyncState('local'); return null; }
+    return sbFetch('/rest/v1/custodies?select=*').then(function(cRes){
+      if (cRes.status === 401) { clearSession(); setSyncState('local'); return null; }
+      if (!cRes.ok) throw new Error('custodies ' + cRes.status);
+      return cRes.json().then(function(cj){
+        remoteC = cj || [];
+        return sbFetch('/rest/v1/expenses?select=*');
+      }).then(function(eRes){
+        if (!eRes.ok) throw new Error('expenses ' + eRes.status);
+        return eRes.json();
+      }).then(function(ej){
+        remoteE = ej || [];
+        mergeIntoState(remoteC, remoteE);
+        return pushState(remoteC, remoteE);
+      });
+    });
+  }).then(function(){
+    if (!session) { syncing = false; render(); return; }
+    lastSyncAt = new Date().toISOString();
+    syncing = false;
+    setSyncState('synced');
+    saveStateLocalOnly();
+    render();
+  }).catch(function(err){
+    syncing = false;
+    setSyncState('error');
+  });
+}
+
+function saveStateLocalOnly(){
+  try { window.localStorage.setItem(KEY, JSON.stringify(S)); storageOk = true; } catch (e) { storageOk = false; }
+}
+
+function queueSync(){
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = setTimeout(function(){ syncNow(); }, 900);
+}
+
+function syncText(){
+  if (!session) return 'البيانات محفوظة على الجهاز. سجّل دخول عشان تتزامن أونلاين وتفتحها من أي موبايل.';
+  if (syncState === 'syncing') return 'جاري المزامنة...';
+  if (syncState === 'offline') return 'مفيش نت — شغال على النسخة المحلية وهيتزامن لما النت يرجع.';
+  if (syncState === 'error') return 'المزامنة وقفت. البيانات محفوظة على الجهاز — دوس «مزامنة» تاني.';
+  if (lastSyncAt) return 'متزامن أونلاين · آخر مزامنة ' + new Date(lastSyncAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return 'متزامن أونلاين';
+}
+
+function syncBarHtml(){
+  var out = '<div class="syncbar no-print" id="syncbar">';
+  out += '<span class="syncmsg">' + esc(syncText()) + '</span>';
+  if (!session) {
+    out += '<span class="syncform">' +
+      '<input id="sb-email" type="email" inputmode="email" autocomplete="username" placeholder="الإيميل" value="alison.hamada990@gmail.com">' +
+      '<input id="sb-pass" type="password" autocomplete="current-password" placeholder="الباسورد">' +
+      '<button class="mini" type="button" data-act="login">دخول</button></span>';
+  } else {
+    out += '<span class="syncform">' +
+      '<button class="mini" type="button" data-act="sync">مزامنة</button>' +
+      '<button class="mini" type="button" data-act="logout">خروج</button></span>';
+  }
+  out += '</div>';
+  return out;
+}
+
+function setSyncState(st){
+  syncState = st;
+  var el = document.getElementById('syncbar');
+  if (el) el.outerHTML = syncBarHtml();
+}
+
+function bootSync(){
+  session = loadSession();
+  window.addEventListener('online', function(){ syncNow(); });
+  window.addEventListener('offline', function(){ setSyncState('offline'); });
+  if (session) syncNow();
+  else setSyncState('local');
+}
+
 S = loadState();
 if (!S.reportMonth) S.reportMonth = defaultReportMonth(S);
 render();
 saveState();
+bootSync();
 </script>
 <script>
 /* تشغيل وضع أوفلاين: تسجيل الـservice worker */
