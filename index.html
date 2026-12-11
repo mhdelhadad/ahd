@@ -111,6 +111,9 @@
     body.print-report .wrap > *:not(#report) { display: none !important; }
     body.print-report #report > .no-print { display: none !important; }
     body.print-report #report { margin: 0; }
+    body.print-period .wrap > *:not(#period) { display: none !important; }
+    body.print-period #period > .no-print { display: none !important; }
+    body.print-period #period { margin: 0; }
   }
 .syncbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; background: #f3efe6; border: 1px solid #e0dacb; border-radius: 12px; padding: 10px 12px; margin: 0 0 14px; font-size: 13px; color: #5a5348; }
 .syncbar .syncmsg { flex: 1 1 220px; line-height: 1.5; }
@@ -145,7 +148,12 @@ function emptyAhda(id){
   return { id: id, project: '', number: '', note: '', holder: '', amount: 0, from: '', to: '', cash: '', rows: [], updatedAt: new Date().toISOString() };
 }
 function defaultState(){
-  return { v: 1, sel: 'a1', reportMonth: '', ahda: [emptyAhda('a1')] };
+  return { v: 1, sel: 'a1', reportMonth: '', pFrom: isoDaysAgo(6), pTo: todayIso(), ahda: [emptyAhda('a1')] };
+}
+function isoDaysAgo(n){
+  var d = new Date();
+  d.setDate(d.getDate() - n);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
 function orderedRows(meta){
@@ -357,6 +365,8 @@ function loadState(){
     if (!parsed || !parsed.ahda || !parsed.ahda.length) return defaultState();
     parsed.ahda.forEach(function(a){ if (!a.rows) a.rows = []; });
     if (!parsed.reportMonth) parsed.reportMonth = defaultReportMonth(parsed);
+    if (!parsed.pFrom) parsed.pFrom = isoDaysAgo(6);
+    if (!parsed.pTo) parsed.pTo = todayIso();
     return parsed;
   } catch (e) {
     storageOk = false;
@@ -434,9 +444,10 @@ function render(){
       '<label class="f"><span>حامل العهدة</span><input data-field="holder" value="' + esc(m.holder) + '" placeholder="اسم المستلم"></label>' +
       '<label class="f"><span>قيمة العهدة (ج.م)</span><input data-field="amount" inputmode="decimal" value="' + (m.amount ? m.amount : '') + '" placeholder="0.00"></label>' +
       '<label class="f"><span>تاريخ الاستلام</span><input data-field="from" type="date" value="' + esc(m.from) + '"></label>' +
-      '<label class="f"><span>آخر يوم في الفترة</span><input data-field="to" type="date" value="' + esc(m.to) + '"></label>' +
+      '<label class="f"><span>آخر يوم في الفترة (اختياري)</span><input data-field="to" type="date" value="' + esc(m.to) + '"></label>' +
       '<label class="f" style="grid-column:1/-1"><span>ملاحظة على العهدة</span><input data-field="note" value="' + esc(m.note) + '" placeholder="اختياري"></label>' +
     '</div>' +
+    '<p class="sub" style="margin:0 0 4px">العهدة تفضل مفتوحة: مش لازم تعمل عهدة جديدة كل أسبوع، سجّل كل المصروفات على نفس العهدة، وتقرير الفترة تحت هو اللي بيحدد الفترة.</p>' +
 
     '<h2>' + (editing ? 'تعديل مصروف' : 'مصروف جديد') + '</h2>' +
     '<div class="card no-print">' +
@@ -465,7 +476,7 @@ function render(){
     '<label class="f" style="margin-top:14px"><span>النقدية الفعلية مع المستلم (ج.م)</span><input data-field="cash" inputmode="decimal" value="' + esc(m.cash) + '" placeholder="عدّ الكاش واكتبه"></label>' +
     '<div id="recon">' + reconHtml + '</div>' +
 
-    '<h2>حسب البند</h2>' + catsHtml + reportSectionHtml() +
+    '<h2>حسب البند</h2>' + catsHtml + reportSectionHtml() + periodSectionHtml() +
 
     '<footer class="no-print">' +
       '<div class="row" style="margin:0 0 8px">' +
@@ -567,6 +578,11 @@ document.addEventListener('click', function(event){
   else if (act === 'login') { doLogin(); }
   else if (act === 'logout') { clearSession(); lastSyncAt = ''; setSyncState('local'); render(); toast('خرجت من الحساب — البيانات لسه محفوظة على الجهاز'); }
   else if (act === 'sync') { syncNow(true); }
+  else if (act === 'p-week') { setPeriodDays(7); }
+  else if (act === 'p-month') { setPeriodMonth(); }
+  else if (act === 'p-xls') { exportPeriodCsv(); }
+  else if (act === 'p-copy') { copyText(periodText(), 'اتنسخ تقرير الفترة'); }
+  else if (act === 'p-print') { printPeriod(); }
 });
 
 document.addEventListener('input', function(event){
@@ -590,6 +606,8 @@ document.addEventListener('input', function(event){
 document.addEventListener('change', function(event){
   var el = event.target;
   if (el && el.id === 'r-month') { S.reportMonth = el.value || ''; saveState(); render(); }
+  else if (el && el.id === 'p-from') { S.pFrom = el.value || ''; saveState(); render(); }
+  else if (el && el.id === 'p-to') { S.pTo = el.value || ''; saveState(); render(); }
 });
 
 document.addEventListener('keydown', function(event){
@@ -658,6 +676,172 @@ function toast(msg){
   el._t = setTimeout(function(){ el.style.opacity = '0'; }, 2200);
 }
 
+
+
+/* ===== تقرير فترة ===== */
+function inRange(d, from, to){
+  var v = String(d == null ? '' : d);
+  if (!/^\d{4}-\d{2}-\d{2}/.test(v)) return false;
+  v = v.slice(0, 10);
+  if (from && v < from) return false;
+  if (to && v > to) return false;
+  return true;
+}
+function periodData(state, from, to){
+  var out = { custodies: [], rows: [], received: 0, spent: 0, remain: 0, cats: [], openRemain: 0, undated: 0 };
+  (state.ahda || []).forEach(function(a){
+    if (a.from && inRange(a.from, from, to)) { out.custodies.push(a); out.received += num(a.amount); }
+    var spentAll = 0;
+    (a.rows || []).forEach(function(r){
+      if (inRange(r.date, from, to)) out.rows.push({ a: a, r: r });
+      else if (!r.date) out.undated++;
+      spentAll += num(r.amt);
+    });
+    out.openRemain += num(a.amount) - spentAll;
+  });
+  out.rows.sort(function(x, y){ return x.r.date === y.r.date ? 0 : (x.r.date < y.r.date ? -1 : 1); });
+  out.rows.forEach(function(x){ out.spent += num(x.r.amt); });
+  var map = {};
+  out.rows.forEach(function(x){ var k = x.r.cat || 'أخرى'; map[k] = (map[k] || 0) + num(x.r.amt); });
+  for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k)) out.cats.push({ cat: k, value: Math.round(map[k] * 100) / 100 });
+  out.cats.sort(function(a, b){ return b.value - a.value; });
+  out.received = Math.round(out.received * 100) / 100;
+  out.spent = Math.round(out.spent * 100) / 100;
+  out.remain = Math.round((out.received - out.spent) * 100) / 100;
+  out.openRemain = Math.round(out.openRemain * 100) / 100;
+  return out;
+}
+function periodLabel(from, to){
+  return 'من ' + (from ? dmy(from) : 'البداية') + ' إلى ' + (to ? dmy(to) : 'النهارده');
+}
+function periodSectionHtml(){
+  var p = periodData(S, S.pFrom, S.pTo);
+  var catsHtml = p.cats.length ? p.cats.map(function(c){
+    var pct = pctOf(c.value, p.spent);
+    return '<div class="cat"><div class="cat-line"><span>' + esc(c.cat) + '</span><span><b>' + money(c.value) + '</b></span></div>' +
+      '<div class="bar"><i style="width:' + Math.max(pct, 1).toFixed(1) + '%"></i></div>' +
+      '<div class="cat-pct">' + pct.toFixed(1) + '%</div></div>';
+  }).join('') : '<p class="empty">مفيش مصروفات في الفترة دي.</p>';
+  var custHtml = p.custodies.length ? p.custodies.map(function(a){
+    return '<div class="rep-line"><span>' + esc(a.project || 'عهدة') + (a.number ? ' · ' + esc(a.number) : '') + (a.holder ? ' — ' + esc(a.holder) : '') + '</span><b>' + money(a.amount) + '</b></div>';
+  }).join('') : '<p class="empty">مفيش عهد اتسلمت في الفترة دي.</p>';
+  var recent = p.rows.slice(-12).map(function(x){
+    return '<div class="rep-line"><span>' + dmy(x.r.date) + ' — ' + esc(x.r.desc) + '</span><b>' + money(x.r.amt) + '</b></div>';
+  }).join('');
+  return '<section id="period">' +
+    '<h2>تقرير فترة</h2>' +
+    '<div class="card no-print">' +
+      '<div class="grid">' +
+        '<label class="f"><span>من تاريخ</span><input id="p-from" type="date" value="' + esc(S.pFrom) + '"></label>' +
+        '<label class="f"><span>إلى تاريخ</span><input id="p-to" type="date" value="' + esc(S.pTo) + '"></label>' +
+      '</div>' +
+      '<div class="row" style="margin-top:10px">' +
+        '<button type="button" data-act="p-week">آخر ٧ أيام</button>' +
+        '<button class="ghost" type="button" data-act="p-month">الشهر الحالي</button>' +
+        '<button class="ghost" type="button" data-act="p-xls">تصدير Excel</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="rep-head">' + esc(periodLabel(S.pFrom, S.pTo)) + '</div>' +
+    '<div class="totals">' +
+      '<div class="trow"><span>العهد المستلمة في الفترة</span><b>' + money(p.received) + '</b></div>' +
+      '<div class="trow"><span>المصروفات في الفترة (' + p.rows.length + ' حركة)</span><b>' + money(p.spent) + '</b></div>' +
+      '<div class="trow strong"><span>الفاضل في الفترة</span><b>' + money(p.remain) + '</b></div>' +
+      '<div class="trow"><span>الفاضل الحالي في كل العهد</span><b>' + money(p.openRemain) + '</b></div>' +
+    '</div>' +
+    '<h3 class="rep-h3">العهد المستلمة في الفترة</h3>' + custHtml +
+    '<h3 class="rep-h3">تقسيم المصروفات على البنود في الفترة</h3>' + catsHtml +
+    (recent ? '<h3 class="rep-h3">آخر الحركات في الفترة</h3>' + recent : '') +
+    (p.undated ? '<p class="rep-note">فيه ' + p.undated + ' حركة بدون تاريخ مش داخلة في الفترة.</p>' : '') +
+    '<div class="row no-print">' +
+      '<button class="ghost" type="button" data-act="p-copy">انسخ تقرير الفترة</button>' +
+      '<button class="ghost" type="button" data-act="p-print">اطبع تقرير الفترة</button>' +
+    '</div>' +
+    '</section>';
+}
+function periodText(){
+  var p = periodData(S, S.pFrom, S.pTo);
+  var lines = [];
+  lines.push('تقرير فترة ' + periodLabel(S.pFrom, S.pTo));
+  lines.push('العهد المستلمة: ' + money(p.received) + ' ج.م (' + p.custodies.length + ' عهدة)');
+  lines.push('المصروفات: ' + money(p.spent) + ' ج.م (' + p.rows.length + ' حركة)');
+  lines.push('الفاضل في الفترة: ' + money(p.remain) + ' ج.م');
+  lines.push('الفاضل الحالي في كل العهد: ' + money(p.openRemain) + ' ج.م');
+  lines.push('');
+  if (p.custodies.length) {
+    lines.push('العهد المستلمة:');
+    p.custodies.forEach(function(a){ lines.push('- ' + (a.project || 'عهدة') + (a.number ? ' · ' + a.number : '') + ' — ' + money(a.amount) + ' ج.م'); });
+    lines.push('');
+  }
+  if (p.cats.length) {
+    lines.push('حسب البند:');
+    p.cats.forEach(function(c){ lines.push('- ' + c.cat + ': ' + money(c.value) + ' ج.م'); });
+    lines.push('');
+  }
+  lines.push('الحركات:');
+  p.rows.forEach(function(x){ lines.push(dmy(x.r.date) + ' - ' + x.r.desc + ' - ' + money(x.r.amt) + ' ج.م - ' + (x.r.cat || '') + ' - ' + (x.a.project || '')); });
+  return lines.join('\n');
+}
+function csvCell(v){ return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+function periodCsvRows(){
+  var p = periodData(S, S.pFrom, S.pTo);
+  var rows = [];
+  rows.push(['النوع','التاريخ','البيان','البند','المبلغ','العهدة','رقم الإيصال','ملاحظات'].map(csvCell).join(','));
+  p.custodies.forEach(function(a){
+    rows.push(['عهدة', a.from || '', a.project || '', '', num(a.amount), (a.project || '') + (a.number ? ' · ' + a.number : ''), '', a.note || ''].map(csvCell).join(','));
+  });
+  p.rows.forEach(function(x){
+    rows.push(['مصروف', x.r.date || '', x.r.desc || '', x.r.cat || '', num(x.r.amt), x.a.project || '', x.r.rec || '', x.r.note || ''].map(csvCell).join(','));
+  });
+  rows.push('');
+  rows.push(['', '', 'العهد المستلمة في الفترة', '', p.received, '', '', ''].map(csvCell).join(','));
+  rows.push(['', '', 'المصروفات في الفترة', '', p.spent, '', '', ''].map(csvCell).join(','));
+  rows.push(['', '', 'الفاضل في الفترة', '', p.remain, '', '', ''].map(csvCell).join(','));
+  rows.push(['', '', 'الفاضل الحالي في كل العهد', '', p.openRemain, '', '', ''].map(csvCell).join(','));
+  rows.push('');
+  rows.push(['', '', 'حسب البند', 'المبلغ', '', '', '', ''].map(csvCell).join(','));
+  p.cats.forEach(function(c){ rows.push(['', '', c.cat, '', c.value, '', '', ''].map(csvCell).join(',')); });
+  return rows;
+}
+function exportPeriodCsv(){
+  var csv = '\ufeff' + periodCsvRows().join('\r\n');
+  try {
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'تقرير-عهد-' + (S.pFrom || 'البداية') + '_' + (S.pTo || 'النهارده') + '.csv';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 2000);
+    toast('اتنزّل ملف التقرير — افتحه بالإكسل');
+  } catch (e) {
+    toast('مش قادر أنزّل الملف هنا، جرّب «انسخ تقرير الفترة»');
+  }
+}
+function setPeriodDays(days){
+  S.pTo = todayIso();
+  S.pFrom = isoDaysAgo(days - 1);
+  saveState();
+  render();
+}
+function setPeriodMonth(){
+  var d = new Date();
+  S.pFrom = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01';
+  S.pTo = todayIso();
+  saveState();
+  render();
+}
+function printPeriod(){
+  document.body.classList.add('print-period');
+  var done = function(){
+    document.body.classList.remove('print-period');
+    window.removeEventListener('afterprint', done);
+  };
+  window.addEventListener('afterprint', done);
+  window.print();
+  setTimeout(done, 15000);
+}
 
 /* ===== المزامنة مع Supabase ===== */
 var session = null;
