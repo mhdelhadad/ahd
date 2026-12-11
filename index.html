@@ -128,8 +128,13 @@ var KEY = 'ahd.v1';
 var SB_URL = 'https://fdwcwygrkzupcnhyjgvg.supabase.co';
 var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZkd2N3eWdya3p1cGNuaHlqZ3ZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwMDM3MzMsImV4cCI6MjExMjU3OTczM30.USteY4IhfpvunVvWleJOjCAwvydwnh17WU3VQmytFDo';
 var AUTH_KEY = 'ahd.auth.v1';
-var CATS = ['مواد بناء وتوريدات','عمالة ويوميات','مقاول باطن','معدات وأدوات','إيجار معدات','نقل ومواصلات','وقود ومحروقات','كهرباء ومياه','صيانة وتصليحات','أمن وسلامة','مصاريف إدارية وقرطاسية','ضيافة ونثريات','مصاريف بنكية ورسوم','أخرى'];
+var CATS = ['ريتال القبلي','مكتب','كوبري 5','سامكريت','خط المياه','عين شمس','ارض تريز','جمعة شتوري','يثرب','عجز دفعات الخميس','أخرى'];
 
+function catOptions(current){
+  var list = CATS.slice();
+  if (current && list.indexOf(current) < 0) list.push(current);
+  return list;
+}
 function uid(){ return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
 function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(/[^\d.\-]/g, '')); return isFinite(n) ? n : 0; }
 function money(n){ var v = Math.round((num(n)) * 100) / 100; var s = v.toFixed(2); var p = s.split('.'); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ','); return p.join('.'); }
@@ -137,7 +142,7 @@ function dmy(iso){ if (!iso || String(iso).indexOf('-') < 0) return 'بدون ت
 function todayIso(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
 
 function emptyAhda(id){
-  return { id: id, project: '', holder: '', amount: 0, from: '', to: '', cash: '', rows: [], updatedAt: new Date().toISOString() };
+  return { id: id, project: '', number: '', note: '', holder: '', amount: 0, from: '', to: '', cash: '', rows: [], updatedAt: new Date().toISOString() };
 }
 function defaultState(){
   return { v: 1, sel: 'a1', reportMonth: '', ahda: [emptyAhda('a1')] };
@@ -387,6 +392,7 @@ function render(){
 
   var chips = S.ahda.map(function(a, i){
     var label = a.project ? a.project : ('عهدة ' + (i + 1));
+    if (a.number) label += ' · ' + a.number;
     return '<button class="chip" type="button" data-act="sel" data-id="' + a.id + '" aria-pressed="' + (a.id === m.id) + '">' + esc(label) + '</button>';
   }).join('');
 
@@ -424,10 +430,12 @@ function render(){
     '<h2>بيانات العهدة</h2>' +
     '<div class="grid">' +
       '<label class="f"><span>اسم المشروع</span><input data-field="project" value="' + esc(m.project) + '" placeholder="مثال: برج النخيل"></label>' +
+      '<label class="f"><span>رقم العهدة</span><input data-field="number" value="' + esc(m.number) + '" placeholder="مثال: 1"></label>' +
       '<label class="f"><span>حامل العهدة</span><input data-field="holder" value="' + esc(m.holder) + '" placeholder="اسم المستلم"></label>' +
       '<label class="f"><span>قيمة العهدة (ج.م)</span><input data-field="amount" inputmode="decimal" value="' + (m.amount ? m.amount : '') + '" placeholder="0.00"></label>' +
       '<label class="f"><span>تاريخ الاستلام</span><input data-field="from" type="date" value="' + esc(m.from) + '"></label>' +
       '<label class="f"><span>آخر يوم في الفترة</span><input data-field="to" type="date" value="' + esc(m.to) + '"></label>' +
+      '<label class="f" style="grid-column:1/-1"><span>ملاحظة على العهدة</span><input data-field="note" value="' + esc(m.note) + '" placeholder="اختياري"></label>' +
     '</div>' +
 
     '<h2>' + (editing ? 'تعديل مصروف' : 'مصروف جديد') + '</h2>' +
@@ -437,7 +445,7 @@ function render(){
         '<label class="f"><span>البيان</span><input id="f-desc" placeholder="دفعت لمين وفي إيه" value="' + (editing ? esc(editingRow().desc) : '') + '"></label>' +
         '<label class="f"><span>المبلغ (ج.م)</span><input id="f-amt" inputmode="decimal" placeholder="0.00" value="' + (editing ? editingRow().amt : '') + '"></label>' +
         '<label class="f"><span>رقم الإيصال</span><input id="f-rec" inputmode="numeric" placeholder="اختياري" value="' + (editing ? esc(editingRow().rec) : '') + '"></label>' +
-        '<label class="f"><span>بند الصرف</span><select id="f-cat">' + CATS.map(function(c){ return '<option value="' + esc(c) + '"' + (editing && editingRow().cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label>' +
+        '<label class="f"><span>بند الصرف</span><select id="f-cat">' + catOptions(editing ? editingRow().cat : '').map(function(c){ return '<option value="' + esc(c) + '"' + (editing && editingRow().cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label>' +
         '<label class="f"><span>ملاحظات</span><input id="f-note" placeholder="اختياري" value="' + (editing ? esc(editingRow().note) : '') + '"></label>' +
       '</div>' +
       '<div class="row"><button class="primary" type="button" data-act="add">' + (editing ? 'احفظ التعديل' : 'أضف المصروف') + '</button>' +
@@ -728,6 +736,8 @@ function toRow(a){
   return {
     id: a.id,
     project: a.project || '',
+    custody_no: a.number || '',
+    note: a.note || '',
     holder: a.holder || '',
     amount: num(a.amount),
     date_from: a.from || null,
@@ -737,7 +747,7 @@ function toRow(a){
   };
 }
 function fromRow(r){
-  return { id: r.id, project: r.project || '', holder: r.holder || '', amount: num(r.amount), from: r.date_from || '', to: r.date_to || '', cash: (r.cash == null ? '' : num(r.cash)), rows: [], updatedAt: r.updated_at };
+  return { id: r.id, project: r.project || '', number: r.custody_no || '', note: r.note || '', holder: r.holder || '', amount: num(r.amount), from: r.date_from || '', to: r.date_to || '', cash: (r.cash == null ? '' : num(r.cash)), rows: [], updatedAt: r.updated_at };
 }
 function expToRow(a, r){
   return { id: r.id, custody_id: a.id, date: r.date || null, description: r.desc || '', category: r.cat || '', amount: num(r.amt), receipt_no: r.rec || '', notes: r.note || '', updated_at: r.updatedAt || new Date().toISOString() };
@@ -764,7 +774,8 @@ function mergeIntoState(remoteC, remoteE){
     if (!local) { var fresh = fromRow(rc); S.ahda.push(fresh); byId[fresh.id] = fresh; return; }
     if ((rc.updated_at || '') > (local.updatedAt || '')) {
       var m = fromRow(rc);
-      local.project = m.project; local.holder = m.holder; local.amount = m.amount;
+      local.project = m.project; local.number = m.number; local.note = m.note;
+      local.holder = m.holder; local.amount = m.amount;
       local.from = m.from; local.to = m.to; local.cash = m.cash; local.updatedAt = m.updatedAt;
     }
   });
