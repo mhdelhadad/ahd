@@ -120,6 +120,9 @@
 .syncbar .syncform { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .syncbar input { font: inherit; padding: 7px 10px; border: 1px solid #d6cfc0; border-radius: 8px; background: #fff; width: 150px; max-width: 45vw; }
 .syncbar .mini { margin: 0; }
+.pill-in { display: inline-block; background: #1f7a4d; color: #fff; border-radius: 999px; padding: 1px 8px; font-size: 11px; margin-inline-end: 6px; vertical-align: middle; }
+.in-num { color: #1f7a4d; }
+li.exp.in { background: #f2faf5; }
 </style>
 </head>
 <body>
@@ -167,17 +170,23 @@ function orderedRows(meta){
   return rows;
 }
 function totals(meta){
-  var spent = 0;
-  (meta.rows || []).forEach(function(r){ spent += num(r.amt); });
+  var spent = 0, receipts = 0;
+  (meta.rows || []).forEach(function(r){
+    if (r.kind === 'in') receipts += num(r.amt);
+    else spent += num(r.amt);
+  });
   var amount = num(meta.amount);
-  var remaining = amount - spent;
+  var received = amount + receipts;
+  var remaining = received - spent;
   var cash = (meta.cash === '' || meta.cash == null) ? null : num(meta.cash);
   var diff = cash === null ? null : cash - remaining;
   return {
     spent: Math.round(spent * 100) / 100,
+    receipts: Math.round(receipts * 100) / 100,
+    received: Math.round(received * 100) / 100,
     amount: amount,
     remaining: Math.round(remaining * 100) / 100,
-    pct: amount > 0 ? (spent / amount) * 100 : null,
+    pct: received > 0 ? (spent / received) * 100 : null,
     cash: cash,
     diff: diff === null ? null : Math.round(diff * 100) / 100
   };
@@ -185,12 +194,15 @@ function totals(meta){
 function runningBalances(meta){
   var map = {};
   var run = num(meta.amount);
-  orderedRows(meta).forEach(function(r){ run -= num(r.amt); map[r.id] = Math.round(run * 100) / 100; });
+  orderedRows(meta).forEach(function(r){
+    if (r.kind === 'in') run += num(r.amt); else run -= num(r.amt);
+    map[r.id] = Math.round(run * 100) / 100;
+  });
   return map;
 }
 function byCategory(meta){
   var map = {};
-  (meta.rows || []).forEach(function(r){ var k = r.cat || 'أخرى'; map[k] = (map[k] || 0) + num(r.amt); });
+  (meta.rows || []).forEach(function(r){ if (r.kind === 'in') return; var k = r.cat || 'أخرى'; map[k] = (map[k] || 0) + num(r.amt); });
   var out = [];
   for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k)) out.push({ cat: k, value: Math.round(map[k]*100)/100 });
   out.sort(function(a, b){ return b.value - a.value; });
@@ -213,7 +225,7 @@ function summaryText(meta){
   if (t.cash !== null) lines.push('النقدية الفعلية: ' + money(t.cash) + ' ج.م — الفرق: ' + money(t.diff) + ' ج.م');
   lines.push('');
   orderedRows(meta).forEach(function(r){
-    lines.push(dmy(r.date) + ' - ' + r.desc + ' - ' + money(r.amt) + ' ج.م - ' + (r.cat || '') + (r.rec ? ' - إيصال ' + r.rec : ''));
+    lines.push(dmy(r.date) + ' - ' + (r.kind === 'in' ? 'استلام: ' : '') + r.desc + ' - ' + money(r.amt) + ' ج.م - ' + (r.cat || '') + (r.rec ? ' - إيصال ' + r.rec : ''));
   });
   lines.push('');
   byCategory(meta).forEach(function(c){ lines.push(c.cat + ': ' + money(c.value) + ' ج.م'); });
@@ -246,13 +258,14 @@ function defaultReportMonth(state){
 function pctOf(v, total){ return total > 0 ? (v / total) * 100 : 0; }
 function monthlyReport(state, key){
   var k = key || '';
-  var per = [], catMap = {}, total = 0, entries = 0, undated = 0, activeAhda = 0;
+  var per = [], catMap = {}, total = 0, entries = 0, undated = 0, activeAhda = 0, received = 0;
   (state.ahda || []).forEach(function(a, i){
     var spent = 0, n = 0;
     (a.rows || []).forEach(function(r){
       var rk = monthKey(r.date);
       if (!rk) { undated += 1; return; }
       if (rk !== k) return;
+      if (r.kind === 'in') { received += num(r.amt); return; }
       var v = num(r.amt);
       spent += v; n += 1;
       var c = r.cat || 'أخرى';
@@ -269,6 +282,7 @@ function monthlyReport(state, key){
   cats.sort(function(a, b){ return b.value - a.value; });
   return {
     key: k, label: monthLabel(k), total: Math.round(total * 100) / 100,
+    received: Math.round(received * 100) / 100,
     entries: entries, activeAhda: activeAhda, undated: undated,
     per: per, cats: cats, months: allMonths(state)
   };
@@ -278,6 +292,7 @@ function monthlyText(state, key){
   var L = [];
   L.push('تقرير شهر ' + r.label);
   L.push('إجمالي المنصرف: ' + money(r.total) + ' ج.م');
+  if (r.received > 0) L.push('استلامات في الشهر: ' + money(r.received) + ' ج.م');
   L.push('عدد الحركات: ' + r.entries);
   L.push('عهد عليها مصروف: ' + r.activeAhda + ' (إجمالي العهد: ' + r.per.length + ')');
   L.push('');
@@ -326,6 +341,7 @@ function reportSectionHtml(){
     '<div class="rep-head">تقرير شهر ' + esc(r.label) + '</div>' +
     '<div class="totals">' +
       '<div class="trow strong"><span>إجمالي المنصرف في الشهر</span><b>' + money(r.total) + '</b></div>' +
+      (r.received > 0 ? '<div class="trow"><span>استلامات في الشهر</span><b class="in-num">+' + money(r.received) + '</b></div>' : '') +
       '<div class="trow"><span>عدد الحركات</span><b>' + r.entries + '</b></div>' +
       '<div class="trow"><span>عهد عليها مصروف</span><b>' + r.activeAhda + '</b></div>' +
       '<div class="trow"><span>إجمالي العهد</span><b>' + r.per.length + '</b></div>' +
@@ -354,6 +370,7 @@ function printReport(){
 var S = defaultState();
 var storageOk = true;
 var editing = '';
+var showIn = false;
 var confirming = '';
 var saveTimer = null;
 
@@ -409,9 +426,10 @@ function render(){
 
   var listHtml = rows.length ? '<ul class="exp">' + rows.map(function(r){
     var bal = bals[r.id];
-    return '<li class="exp">' +
-      '<div class="exp-top"><span class="exp-desc">' + esc(r.desc) + '</span><span class="exp-amt">' + money(r.amt) + '</span></div>' +
-      '<div class="exp-meta"><span>' + dmy(r.date) + '</span><span>•</span><span>' + esc(r.cat) + '</span>' + (r.rec ? '<span>•</span><span>إيصال ' + esc(r.rec) + '</span>' : '') + '</div>' +
+    var isIn = r.kind === 'in';
+    return '<li class="exp' + (isIn ? ' in' : '') + '">' +
+      '<div class="exp-top"><span class="exp-desc">' + (isIn ? '<span class="pill-in">استلام</span>' : '') + esc(r.desc) + '</span><span class="exp-amt' + (isIn ? ' in-num' : '') + '">' + (isIn ? '+' : '') + money(r.amt) + '</span></div>' +
+      '<div class="exp-meta"><span>' + dmy(r.date) + '</span>' + (isIn ? '' : '<span>•</span><span>' + esc(r.cat) + '</span>' + (r.rec ? '<span>•</span><span>إيصال ' + esc(r.rec) + '</span>' : '')) + '</div>' +
       (r.note ? '<div class="exp-note">' + esc(r.note) + '</div>' : '') +
       '<div class="exp-foot no-print"><span class="bal' + (bal < 0 ? ' over' : '') + '">الفاضل بعدها <span class="num">' + money(bal) + '</span></span>' +
       '<span class="row" style="margin:0;gap:8px"><button class="mini" type="button" data-act="edit" data-id="' + r.id + '">تعديل</button>' +
@@ -461,14 +479,18 @@ function render(){
         '<label class="f"><span>ملاحظات</span><input id="f-note" placeholder="اختياري" value="' + (editing ? esc(editingRow().note) : '') + '"></label>' +
       '</div>' +
       '<div class="row"><button class="primary" type="button" data-act="add">' + (editing ? 'احفظ التعديل' : 'أضف المصروف') + '</button>' +
+      (!editing ? '<button type="button" data-act="in-toggle">＋ إضافة عهدة</button>' : '') +
       (editing ? '<button class="ghost" type="button" data-act="cancel">إلغاء</button>' : '') + '</div>' +
     '</div>' +
+
+    (showIn ? receiptFormHtml() : '') +
 
     '<h2>المصروفات (' + rows.length + ')</h2>' + listHtml +
 
     '<h2>الحساب</h2>' +
     '<div class="totals" id="totalsBox">' +
       '<div class="trow"><span>قيمة العهدة</span><b>' + money(t.amount) + '</b></div>' +
+      (t.receipts > 0 ? '<div class="trow"><span>استلامات إضافية</span><b class="in-num">+' + money(t.receipts) + '</b></div><div class="trow"><span>إجمالي المستلم</span><b>' + money(t.received) + '</b></div>' : '') +
       '<div class="trow"><span>إجمالي المنصرف</span><b>' + money(t.spent) + '</b></div>' +
       '<div class="trow strong"><span>الفاضل في العهدة</span><b>' + money(t.remaining) + '</b></div>' +
       '<div class="trow"><span>نسبة الصرف</span><b>' + (t.pct === null ? '—' : t.pct.toFixed(1) + '%') + '</b></div>' +
@@ -508,6 +530,42 @@ function editingRow(){
 }
 function editingDate(){ return editingRow().date || todayIso(); }
 
+function receiptFormHtml(){
+  return '<h2>استلام عهدة</h2>' +
+    '<div class="card no-print">' +
+      '<div class="grid">' +
+        '<label class="f"><span>المبلغ (ج.م)</span><input id="i-amt" inputmode="decimal" placeholder="0.00"></label>' +
+        '<label class="f"><span>التاريخ</span><input id="i-date" type="date" value="' + todayIso() + '"></label>' +
+        '<label class="f"><span>البيان / المصدر</span><input id="i-desc" placeholder="مثال: عهدة من هشام"></label>' +
+        '<label class="f"><span>ملاحظات</span><input id="i-note" placeholder="اختياري"></label>' +
+      '</div>' +
+      '<div class="row"><button class="primary" type="button" data-act="in-save">سجّل الاستلام</button>' +
+      '<button class="ghost" type="button" data-act="in-toggle">إلغاء</button></div>' +
+    '</div>';
+}
+function addReceipt(){
+  var m = meta();
+  var amt = num((document.getElementById('i-amt') || {}).value);
+  if (!(amt > 0)) { var a = document.getElementById('i-amt'); if (a) a.focus(); toast('اكتب المبلغ المستلم'); return; }
+  if (!m.rows) m.rows = [];
+  m.rows.push({
+    id: uid(),
+    date: (document.getElementById('i-date') || {}).value || todayIso(),
+    desc: ((document.getElementById('i-desc') || {}).value || '').trim() || 'استلام عهدة',
+    cat: '',
+    amt: Math.round(amt * 100) / 100,
+    rec: '',
+    note: ((document.getElementById('i-note') || {}).value || '').trim(),
+    kind: 'in',
+    updatedAt: new Date().toISOString()
+  });
+  m.updatedAt = new Date().toISOString();
+  showIn = false;
+  saveState();
+  render();
+  toast('اتسجل استلام ' + money(amt) + ' ج.م على العهدة');
+}
+
 function addExpense(){
   var m = meta();
   var desc = (document.getElementById('f-desc').value || '').trim();
@@ -525,6 +583,7 @@ function addExpense(){
     amt: Math.round(amt * 100) / 100,
     rec: (document.getElementById('f-rec').value || '').trim(),
     note: (document.getElementById('f-note').value || '').trim(),
+    kind: editing ? (editingRow().kind || 'exp') : 'exp',
     updatedAt: new Date().toISOString()
   };
   if (!m.rows) m.rows = [];
@@ -587,6 +646,8 @@ document.addEventListener('click', function(event){
   else if (act === 'p-xls') { exportPeriodCsv(); }
   else if (act === 'p-copy') { copyText(periodText(), 'اتنسخ تقرير الفترة'); }
   else if (act === 'p-print') { printPeriod(); }
+  else if (act === 'in-toggle') { showIn = !showIn; render(); if (showIn) { var ia = document.getElementById('i-amt'); if (ia) ia.focus(); } }
+  else if (act === 'in-save') { addReceipt(); }
 });
 
 document.addEventListener('input', function(event){
@@ -618,6 +679,7 @@ document.addEventListener('keydown', function(event){
   if (event.key !== 'Enter') return;
   var t = event.target;
   if (t && t.id && t.id.indexOf('f-') === 0) { event.preventDefault(); addExpense(); }
+  if (t && t.id && t.id.indexOf('i-') === 0) { event.preventDefault(); addReceipt(); }
 });
 
 function refreshNumbers(){
@@ -692,24 +754,25 @@ function inRange(d, from, to){
   return true;
 }
 function periodData(state, from, to){
-  var out = { custodies: [], rows: [], received: 0, spent: 0, remain: 0, cats: [], openRemain: 0, undated: 0 };
+  var out = { custodies: [], rows: [], received: 0, receivedIn: 0, spent: 0, remain: 0, cats: [], openRemain: 0, undated: 0 };
   (state.ahda || []).forEach(function(a){
     if (a.from && inRange(a.from, from, to)) { out.custodies.push(a); out.received += num(a.amount); }
     var spentAll = 0;
     (a.rows || []).forEach(function(r){
       if (inRange(r.date, from, to)) out.rows.push({ a: a, r: r });
       else if (!r.date) out.undated++;
-      spentAll += num(r.amt);
+      if (r.kind === 'in') spentAll -= num(r.amt); else spentAll += num(r.amt);
     });
     out.openRemain += num(a.amount) - spentAll;
   });
   out.rows.sort(function(x, y){ return x.r.date === y.r.date ? 0 : (x.r.date < y.r.date ? -1 : 1); });
-  out.rows.forEach(function(x){ out.spent += num(x.r.amt); });
+  out.rows.forEach(function(x){ if (x.r.kind === 'in') out.receivedIn += num(x.r.amt); else out.spent += num(x.r.amt); });
   var map = {};
-  out.rows.forEach(function(x){ var k = x.r.cat || 'أخرى'; map[k] = (map[k] || 0) + num(x.r.amt); });
+  out.rows.forEach(function(x){ if (x.r.kind === 'in') return; var k = x.r.cat || 'أخرى'; map[k] = (map[k] || 0) + num(x.r.amt); });
   for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k)) out.cats.push({ cat: k, value: Math.round(map[k] * 100) / 100 });
   out.cats.sort(function(a, b){ return b.value - a.value; });
-  out.received = Math.round(out.received * 100) / 100;
+  out.receivedIn = Math.round(out.receivedIn * 100) / 100;
+  out.received = Math.round((out.received + out.receivedIn) * 100) / 100;
   out.spent = Math.round(out.spent * 100) / 100;
   out.remain = Math.round((out.received - out.spent) * 100) / 100;
   out.openRemain = Math.round(out.openRemain * 100) / 100;
@@ -730,7 +793,8 @@ function periodSectionHtml(){
     return '<div class="rep-line"><span>' + esc(a.project || 'عهدة') + (a.number ? ' · ' + esc(a.number) : '') + (a.holder ? ' — ' + esc(a.holder) : '') + '</span><b>' + money(a.amount) + '</b></div>';
   }).join('') : '<p class="empty">مفيش عهد اتسلمت في الفترة دي.</p>';
   var recent = p.rows.slice(-12).map(function(x){
-    return '<div class="rep-line"><span>' + dmy(x.r.date) + ' — ' + esc(x.r.desc) + '</span><b>' + money(x.r.amt) + '</b></div>';
+    var isIn = x.r.kind === 'in';
+    return '<div class="rep-line"><span>' + dmy(x.r.date) + ' — ' + (isIn ? 'استلام: ' : '') + esc(x.r.desc) + '</span><b' + (isIn ? ' class="in-num"' : '') + '>' + (isIn ? '+' : '') + money(x.r.amt) + '</b></div>';
   }).join('');
   return '<section id="period">' +
     '<h2>تقرير فترة</h2>' +
@@ -748,6 +812,7 @@ function periodSectionHtml(){
     '<div class="rep-head">' + esc(periodLabel(S.pFrom, S.pTo)) + '</div>' +
     '<div class="totals">' +
       '<div class="trow"><span>العهد المستلمة في الفترة</span><b>' + money(p.received) + '</b></div>' +
+      (p.receivedIn > 0 ? '<div class="trow"><span>منها استلامات جديدة</span><b class="in-num">+' + money(p.receivedIn) + '</b></div>' : '') +
       '<div class="trow"><span>المصروفات في الفترة (' + p.rows.length + ' حركة)</span><b>' + money(p.spent) + '</b></div>' +
       '<div class="trow strong"><span>الفاضل في الفترة</span><b>' + money(p.remain) + '</b></div>' +
       '<div class="trow"><span>الفاضل الحالي في كل العهد</span><b>' + money(p.openRemain) + '</b></div>' +
@@ -768,6 +833,7 @@ function periodText(){
   lines.push('تقرير فترة ' + periodLabel(S.pFrom, S.pTo));
   lines.push('العهد المستلمة: ' + money(p.received) + ' ج.م (' + p.custodies.length + ' عهدة)');
   lines.push('المصروفات: ' + money(p.spent) + ' ج.م (' + p.rows.length + ' حركة)');
+  if (p.receivedIn > 0) lines.push('منها استلامات جديدة: ' + money(p.receivedIn) + ' ج.م');
   lines.push('الفاضل في الفترة: ' + money(p.remain) + ' ج.م');
   lines.push('الفاضل الحالي في كل العهد: ' + money(p.openRemain) + ' ج.م');
   lines.push('');
@@ -782,7 +848,7 @@ function periodText(){
     lines.push('');
   }
   lines.push('الحركات:');
-  p.rows.forEach(function(x){ lines.push(dmy(x.r.date) + ' - ' + x.r.desc + ' - ' + money(x.r.amt) + ' ج.م - ' + (x.r.cat || '') + ' - ' + (x.a.project || '')); });
+  p.rows.forEach(function(x){ lines.push(dmy(x.r.date) + ' - ' + (x.r.kind === 'in' ? 'استلام: ' : '') + x.r.desc + ' - ' + money(x.r.amt) + ' ج.م - ' + (x.r.cat || '') + ' - ' + (x.a.project || '')); });
   return lines.join('\n');
 }
 function csvCell(v){ return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
@@ -794,7 +860,7 @@ function periodCsvRows(){
     rows.push(['عهدة', a.from || '', a.project || '', '', num(a.amount), (a.project || '') + (a.number ? ' · ' + a.number : ''), '', a.note || ''].map(csvCell).join(','));
   });
   p.rows.forEach(function(x){
-    rows.push(['مصروف', x.r.date || '', x.r.desc || '', x.r.cat || '', num(x.r.amt), x.a.project || '', x.r.rec || '', x.r.note || ''].map(csvCell).join(','));
+    rows.push([x.r.kind === 'in' ? 'استلام' : 'مصروف', x.r.date || '', x.r.desc || '', x.r.cat || '', num(x.r.amt), x.a.project || '', x.r.rec || '', x.r.note || ''].map(csvCell).join(','));
   });
   rows.push('');
   rows.push(['', '', 'العهد المستلمة في الفترة', '', p.received, '', '', ''].map(csvCell).join(','));
@@ -938,10 +1004,10 @@ function fromRow(r){
   return { id: r.id, project: r.project || '', number: r.custody_no || '', note: r.note || '', holder: r.holder || '', amount: num(r.amount), from: r.date_from || '', to: r.date_to || '', cash: (r.cash == null ? '' : num(r.cash)), rows: [], updatedAt: r.updated_at };
 }
 function expToRow(a, r){
-  return { id: r.id, custody_id: a.id, date: r.date || null, description: r.desc || '', category: r.cat || '', amount: num(r.amt), receipt_no: r.rec || '', notes: r.note || '', updated_at: r.updatedAt || new Date().toISOString() };
+  return { id: r.id, custody_id: a.id, date: r.date || null, description: r.desc || '', category: r.cat || '', amount: num(r.amt), receipt_no: r.rec || '', notes: r.note || '', kind: r.kind === 'in' ? 'in' : 'exp', updated_at: r.updatedAt || new Date().toISOString() };
 }
 function expFromRow(x){
-  return { id: x.id, date: x.date || '', desc: x.description || '', cat: x.category || '', amt: num(x.amount), rec: x.receipt_no || '', note: x.notes || '', updatedAt: x.updated_at };
+  return { id: x.id, date: x.date || '', desc: x.description || '', cat: x.category || '', amt: num(x.amount), rec: x.receipt_no || '', note: x.notes || '', kind: x.kind === 'in' ? 'in' : 'exp', updatedAt: x.updated_at };
 }
 function idSig(){
   var out = [];
@@ -987,7 +1053,8 @@ function mergeIntoState(remoteC, remoteE){
       (host.rows || []).forEach(function(r){
         if (r.id === re.id && (re.updated_at || '') > (r.updatedAt || '')) {
           r.date = mapped.date; r.desc = mapped.desc; r.cat = mapped.cat;
-          r.amt = mapped.amt; r.rec = mapped.rec; r.note = mapped.note; r.updatedAt = mapped.updatedAt;
+          r.amt = mapped.amt; r.rec = mapped.rec; r.note = mapped.note;
+          r.kind = mapped.kind; r.updatedAt = mapped.updatedAt;
         }
       });
       return;
