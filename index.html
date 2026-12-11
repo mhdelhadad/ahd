@@ -745,6 +745,11 @@ function expToRow(a, r){
 function expFromRow(x){
   return { id: x.id, date: x.date || '', desc: x.description || '', cat: x.category || '', amt: num(x.amount), rec: x.receipt_no || '', note: x.notes || '', updatedAt: x.updated_at };
 }
+function idSig(){
+  var out = [];
+  (S.ahda || []).forEach(function(a){ out.push(a.id); (a.rows || []).forEach(function(r){ out.push(r.id); }); });
+  return out.join(',');
+}
 function isEmptyAhda(a){
   return !a.project && !a.holder && !num(a.amount) && !(a.rows || []).length;
 }
@@ -828,6 +833,7 @@ function syncNow(){
   syncing = true;
   setSyncState('syncing');
   var remoteC = [], remoteE = [];
+  var sigBefore = idSig();
   return ensureToken().then(function(ok){
     if (!ok) { clearSession(); setSyncState('local'); return null; }
     return sbFetch('/rest/v1/custodies?select=*').then(function(cRes){
@@ -851,7 +857,8 @@ function syncNow(){
     syncing = false;
     setSyncState('synced');
     saveStateLocalOnly();
-    render();
+    if (idSig() !== sigBefore) render();
+    else refreshNumbers();
   }).catch(function(err){
     syncing = false;
     setSyncState('error');
