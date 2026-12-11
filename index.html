@@ -449,7 +449,7 @@ function render(){
   app.innerHTML =
     syncBarHtml() +
     '<h1>عهد المشروع ومصروفاتها</h1>' +
-    '<p class="fact" id="fact">' + (t.spent > 0 ? 'الفاضل في العهدة ' + money(t.remaining) + ' ج.م' : '') + '</p>' +
+    '<p class="fact" id="fact">' + ((t.spent > 0 || t.receipts > 0) ? 'الفاضل في العهدة ' + money(t.remaining) + ' ج.م' : '') + '</p>' +
     '<p class="intro">سجّل كل مصروف بيخرج من العهدة، والسجل بيحسب الفاضل بعد كل حركة، وفي الآخر تقرير شهري بكل المصروفات. بيتخزن على جهازك، ولما تسجل دخول بيتزامن على السحابة.</p>' +
     (!storageOk ? '<div class="banner">المتصفح ده مش بيسمح بالحفظ، فالأرقام هتضيع لو قفلت الصفحة. انسخ الملخص قبل ما تقفل.</div>' : '') +
     '<h2>العهد</h2>' +
@@ -700,7 +700,7 @@ function refreshNumbers(){
   var recon = document.getElementById('recon');
   if (recon) recon.innerHTML = reconBlock(t);
   var fact = document.getElementById('fact');
-  if (fact) fact.textContent = t.spent > 0 ? 'الفاضل في العهدة ' + money(t.remaining) + ' ج.م' : '';
+  if (fact) fact.textContent = (t.spent > 0 || t.receipts > 0) ? 'الفاضل في العهدة ' + money(t.remaining) + ' ج.م' : '';
   var setT = function(id, v){ var e = document.getElementById(id); if (e) e.textContent = v; };
   setT('t-amount', money(t.amount));
   setT('t-spent', money(t.spent));
@@ -753,7 +753,7 @@ function inRange(d, from, to){
   return true;
 }
 function periodData(state, from, to){
-  var out = { custodies: [], rows: [], received: 0, receivedIn: 0, spent: 0, remain: 0, cats: [], openRemain: 0, undated: 0 };
+  var out = { custodies: [], rows: [], received: 0, receivedIn: 0, spent: 0, remain: 0, cats: [], openRemain: 0, undated: 0, expCount: 0, inCount: 0 };
   (state.ahda || []).forEach(function(a){
     if (a.from && inRange(a.from, from, to)) { out.custodies.push(a); out.received += num(a.amount); }
     var spentAll = 0;
@@ -765,7 +765,10 @@ function periodData(state, from, to){
     out.openRemain += num(a.amount) - spentAll;
   });
   out.rows.sort(function(x, y){ return x.r.date === y.r.date ? 0 : (x.r.date < y.r.date ? -1 : 1); });
-  out.rows.forEach(function(x){ if (x.r.kind === 'in') out.receivedIn += num(x.r.amt); else out.spent += num(x.r.amt); });
+  out.rows.forEach(function(x){
+    if (x.r.kind === 'in') { out.receivedIn += num(x.r.amt); out.inCount += 1; }
+    else { out.spent += num(x.r.amt); out.expCount += 1; }
+  });
   var map = {};
   out.rows.forEach(function(x){ if (x.r.kind === 'in') return; var k = x.r.cat || 'أخرى'; map[k] = (map[k] || 0) + num(x.r.amt); });
   for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k)) out.cats.push({ cat: k, value: Math.round(map[k] * 100) / 100 });
@@ -812,7 +815,7 @@ function periodSectionHtml(){
     '<div class="totals">' +
       '<div class="trow"><span>العهد المستلمة في الفترة</span><b>' + money(p.received) + '</b></div>' +
       (p.receivedIn > 0 ? '<div class="trow"><span>منها استلامات جديدة</span><b class="in-num">+' + money(p.receivedIn) + '</b></div>' : '') +
-      '<div class="trow"><span>المصروفات في الفترة (' + p.rows.length + ' حركة)</span><b>' + money(p.spent) + '</b></div>' +
+      '<div class="trow"><span>المصروفات في الفترة (' + p.expCount + ' حركة)</span><b>' + money(p.spent) + '</b></div>' +
       '<div class="trow strong"><span>الفاضل في الفترة</span><b>' + money(p.remain) + '</b></div>' +
       '<div class="trow"><span>الفاضل الحالي في كل العهد</span><b>' + money(p.openRemain) + '</b></div>' +
     '</div>' +
