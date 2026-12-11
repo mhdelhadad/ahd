@@ -489,11 +489,11 @@ function render(){
 
     '<h2>الحساب</h2>' +
     '<div class="totals" id="totalsBox">' +
-      '<div class="trow"><span>قيمة العهدة</span><b>' + money(t.amount) + '</b></div>' +
-      (t.receipts > 0 ? '<div class="trow"><span>استلامات إضافية</span><b class="in-num">+' + money(t.receipts) + '</b></div><div class="trow"><span>إجمالي المستلم</span><b>' + money(t.received) + '</b></div>' : '') +
-      '<div class="trow"><span>إجمالي المنصرف</span><b>' + money(t.spent) + '</b></div>' +
-      '<div class="trow strong"><span>الفاضل في العهدة</span><b>' + money(t.remaining) + '</b></div>' +
-      '<div class="trow"><span>نسبة الصرف</span><b>' + (t.pct === null ? '—' : t.pct.toFixed(1) + '%') + '</b></div>' +
+      '<div class="trow"><span>قيمة العهدة</span><b id="t-amount">' + money(t.amount) + '</b></div>' +
+      (t.receipts > 0 ? '<div class="trow"><span>استلامات إضافية</span><b class="in-num" id="t-receipts">+' + money(t.receipts) + '</b></div><div class="trow"><span>إجمالي المستلم</span><b id="t-received">' + money(t.received) + '</b></div>' : '') +
+      '<div class="trow"><span>إجمالي المنصرف</span><b id="t-spent">' + money(t.spent) + '</b></div>' +
+      '<div class="trow strong"><span>الفاضل في العهدة</span><b id="t-remaining">' + money(t.remaining) + '</b></div>' +
+      '<div class="trow"><span>نسبة الصرف</span><b id="t-pct">' + (t.pct === null ? '—' : t.pct.toFixed(1) + '%') + '</b></div>' +
       ((m.from || m.to) ? '<div class="trow"><span>الفترة</span><b>' + (m.from ? dmy(m.from) : '—') + ' : ' + (m.to ? dmy(m.to) : '—') + '</b></div>' : '') +
     '</div>' +
     '<label class="f" style="margin-top:14px"><span>النقدية الفعلية مع المستلم (ج.م)</span><input data-field="cash" inputmode="decimal" value="' + esc(m.cash) + '" placeholder="عدّ الكاش واكتبه"></label>' +
@@ -701,13 +701,12 @@ function refreshNumbers(){
   if (recon) recon.innerHTML = reconBlock(t);
   var fact = document.getElementById('fact');
   if (fact) fact.textContent = t.spent > 0 ? 'الفاضل في العهدة ' + money(t.remaining) + ' ج.م' : '';
-  var tot = document.querySelectorAll('#totalsBox .trow b');
-  if (tot.length >= 4) {
-    tot[0].textContent = money(t.amount);
-    tot[1].textContent = money(t.spent);
-    tot[2].textContent = money(t.remaining);
-    tot[3].textContent = t.pct === null ? '—' : t.pct.toFixed(1) + '%';
-  }
+  var setT = function(id, v){ var e = document.getElementById(id); if (e) e.textContent = v; };
+  setT('t-amount', money(t.amount));
+  setT('t-spent', money(t.spent));
+  setT('t-remaining', money(t.remaining));
+  setT('t-pct', t.pct === null ? '—' : t.pct.toFixed(1) + '%');
+  if (t.receipts > 0) { setT('t-receipts', '+' + money(t.receipts)); setT('t-received', money(t.received)); }
 }
 
 function copyText(text, okMsg){
