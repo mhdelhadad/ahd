@@ -1022,7 +1022,7 @@ function isEmptyAhda(a){
 
 function mergeIntoState(remoteC, remoteE){
   remoteC = remoteC || []; remoteE = remoteE || [];
-  if (remoteC.length) S.ahda = (S.ahda || []).filter(function(a){ return !isEmptyAhda(a); });
+  if (remoteC.length) S.ahda = (S.ahda || []).filter(function(a){ return !(isEmptyAhda(a) && a.id === 'a1'); });
   var byId = {};
   S.ahda.forEach(function(a){ byId[a.id] = a; });
   remoteC.forEach(function(rc){
