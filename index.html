@@ -59,6 +59,7 @@
   button.ghost { background: transparent; }
   button.mini { min-height: 38px; padding: 6px 14px; font-size: 13px; color: var(--ink-2); }
   button.mini.danger { color: var(--danger); border-color: var(--danger); }
+  button.danger { color: var(--danger); border-color: var(--danger); font-weight: 600; }
   .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
   .chip {
     white-space: nowrap; border-radius: 999px; border: 1px solid var(--line);
@@ -151,7 +152,7 @@ function emptyAhda(id){
   return { id: id, project: '', number: '', note: '', holder: '', amount: 0, from: '', to: '', cash: '', rows: [], updatedAt: new Date().toISOString() };
 }
 function defaultState(){
-  return { v: 1, sel: 'a1', reportMonth: '', pFrom: isoDaysAgo(6), pTo: todayIso(), deleted: { exp: [] }, ahda: [emptyAhda('a1')] };
+  return { v: 1, sel: 'a1', reportMonth: '', pFrom: isoDaysAgo(6), pTo: todayIso(), deleted: { exp: [], ahda: [] }, ahda: [emptyAhda('a1')] };
 }
 function isoDaysAgo(n){
   var d = new Date();
@@ -372,6 +373,7 @@ var storageOk = true;
 var editing = '';
 var showIn = false;
 var confirming = '';
+var confirmingAhda = '';
 var saveTimer = null;
 
 function loadState(){
@@ -384,7 +386,8 @@ function loadState(){
     if (!parsed.reportMonth) parsed.reportMonth = defaultReportMonth(parsed);
     if (!parsed.pFrom) parsed.pFrom = isoDaysAgo(6);
     if (!parsed.pTo) parsed.pTo = todayIso();
-    if (!parsed.deleted || !parsed.deleted.exp) parsed.deleted = { exp: [] };
+    if (!parsed.deleted || !parsed.deleted.exp) parsed.deleted = { exp: [], ahda: [] };
+    if (!parsed.deleted.ahda) parsed.deleted.ahda = [];
     return parsed;
   } catch (e) {
     storageOk = false;
@@ -454,7 +457,10 @@ function render(){
     (!storageOk ? '<div class="banner">المتصفح ده مش بيسمح بالحفظ، فالأرقام هتضيع لو قفلت الصفحة. انسخ الملخص قبل ما تقفل.</div>' : '') +
     '<h2>العهد</h2>' +
     '<div class="chips">' + chips + '</div>' +
-    '<div class="row no-print"><button type="button" data-act="new">عهدة جديدة</button><span class="sub" style="margin:0">' + (S.ahda.length === 1 ? 'عهدة واحدة مسجلة' : S.ahda.length + ' عهد مسجلة') + '</span></div>' +
+    '<div class="row no-print"><button type="button" data-act="new">عهدة جديدة</button>' +
+    '<button class="mini danger" type="button" data-act="del-ahda">حذف العهدة دي</button>' +
+    '<span class="sub" style="margin:0">' + (S.ahda.length === 1 ? 'عهدة واحدة مسجلة' : S.ahda.length + ' عهد مسجلة') + '</span></div>' +
+    (confirmingAhda === m.id ? ahdaConfirmHtml(m) : '') +
 
     '<h2>بيانات العهدة</h2>' +
     '<div class="grid">' +
@@ -597,13 +603,46 @@ function addExpense(){
   render();
 }
 
+function ahdaConfirmHtml(m){
+  var n = (m.rows || []).length;
+  var label = m.project ? m.project : 'من غير اسم';
+  var t = totals(m);
+  var detail = n ? ('ومعاها ' + n + (n === 1 ? ' حركة' : ' حركات') + ' (' + money(t.spent) + ' ج.م مصروفات' + (t.receipts > 0 ? ' و ' + money(t.receipts) + ' ج.م استلامات' : '') + ')') : 'ومفيش معاها أي حركات';
+  return '<div class="note warn" id="ahda-confirm">' +
+    'هتحذف عهدة «' + esc(label) + '» نهائي، ' + detail + '. الحذف ده بيشيلها من السحابة كمان، ومش هينفع ترجعها.' +
+    '<div class="row" style="margin-top:10px">' +
+      '<button class="danger" type="button" data-act="del-ahda-yes" data-id="' + m.id + '">احذف نهائي</button>' +
+      '<button class="ghost" type="button" data-act="del-ahda-no">إلغاء</button>' +
+    '</div></div>';
+}
+
+function deleteAhda(id){
+  var list = S.ahda || [];
+  var idx = -1;
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) { idx = i; break; }
+  confirmingAhda = '';
+  if (idx < 0) { render(); return; }
+  var target = list[idx];
+  if (!S.deleted) S.deleted = { exp: [], ahda: [] };
+  if (!S.deleted.ahda) S.deleted.ahda = [];
+  if (!S.deleted.exp) S.deleted.exp = [];
+  if (S.deleted.ahda.indexOf(id) < 0) S.deleted.ahda.push(id);
+  (target.rows || []).forEach(function(r){ if (S.deleted.exp.indexOf(r.id) < 0) S.deleted.exp.push(r.id); });
+  list.splice(idx, 1);
+  if (!list.length) list.push(emptyAhda('a1'));
+  S.sel = list[Math.min(idx, list.length - 1)].id;
+  editing = ''; confirming = '';
+  saveState(); render();
+  toast('اتحذفت العهدة' + (session ? ' — هتتشال من السحابة مع المزامنة' : ''));
+}
+
 document.addEventListener('click', function(event){
   var btn = event.target.closest('[data-act]');
   if (!btn) return;
   var act = btn.getAttribute('data-act');
   var id = btn.getAttribute('data-id');
   var m = meta();
-  if (act === 'sel') { S.sel = id; editing = ''; confirming = ''; saveState(); render(); }
+  if (act === 'sel') { S.sel = id; editing = ''; confirming = ''; confirmingAhda = ''; saveState(); render(); }
   else if (act === 'new') {
     var nid = 'a' + Date.now().toString(36);
     S.ahda.push(emptyAhda(nid)); S.sel = nid; editing = ''; saveState(); render();
@@ -621,6 +660,9 @@ document.addEventListener('click', function(event){
     if (editing === id) editing = '';
     confirming = ''; saveState(); render();
   }
+  else if (act === 'del-ahda') { confirmingAhda = (confirmingAhda === m.id ? '' : m.id); render(); }
+  else if (act === 'del-ahda-no') { confirmingAhda = ''; render(); }
+  else if (act === 'del-ahda-yes') { deleteAhda(id); }
   else if (act === 'copy') { copyText(summaryText(m), 'اتنسخ ملخص العهدة'); }
   else if (act === 'backup') { copyText(JSON.stringify(S), 'اتنسخت نسخة احتياطية — احفظها في واتساب أو الملاحظات'); }
   else if (act === 'restore') {
@@ -631,7 +673,10 @@ document.addEventListener('click', function(event){
       if (!parsed || !parsed.ahda || !parsed.ahda.length) throw new Error('bad');
       parsed.ahda.forEach(function(a){ if (!a.rows) a.rows = []; });
       if (!parsed.reportMonth) parsed.reportMonth = defaultReportMonth(parsed);
-      S = parsed; editing = ''; confirming = ''; saveState(); render();
+      S = parsed; editing = ''; confirming = ''; confirmingAhda = '';
+      if (!S.deleted || !S.deleted.exp) S.deleted = { exp: [], ahda: [] };
+      if (!S.deleted.ahda) S.deleted.ahda = [];
+      saveState(); render();
     } catch (e) { window.alert('النسخة دي مش مفهومة، جرّب تاني.'); }
   }
   else if (act === 'rpt-month') { S.reportMonth = id; saveState(); render(); }
@@ -1022,10 +1067,12 @@ function isEmptyAhda(a){
 
 function mergeIntoState(remoteC, remoteE){
   remoteC = remoteC || []; remoteE = remoteE || [];
-  if (remoteC.length) S.ahda = (S.ahda || []).filter(function(a){ return !(isEmptyAhda(a) && a.id === 'a1'); });
+  var tombA = (S.deleted && S.deleted.ahda) || [];
+  var liveC = remoteC.filter(function(rc){ return tombA.indexOf(rc.id) < 0; });
+  if (liveC.length) S.ahda = (S.ahda || []).filter(function(a){ return !(isEmptyAhda(a) && a.id === 'a1'); });
   var byId = {};
   S.ahda.forEach(function(a){ byId[a.id] = a; });
-  remoteC.forEach(function(rc){
+  liveC.forEach(function(rc){
     var local = byId[rc.id];
     var m = fromRow(rc);
     var remoteEmpty = !m.project && !m.holder && !num(m.amount);
@@ -1078,8 +1125,21 @@ function pushState(remoteC, remoteE){
   var localC = {};
   S.ahda.forEach(function(a){ localC[a.id] = 1; });
   var dropC = remoteC.map(function(r){ return r.id; }).filter(function(id){ return !localC[id]; });
+  ((S.deleted && S.deleted.ahda) || []).forEach(function(id){ if (dropC.indexOf(id) < 0) dropC.push(id); });
+
+  var localE = {};
+  eRows.forEach(function(r){ localE[r.id] = 1; });
+  var tombE = (S.deleted && S.deleted.exp) || [];
+  var dropE = remoteE.map(function(r){ return r.id; }).filter(function(id){ return !localE[id]; });
+  tombE.forEach(function(id){ if (dropE.indexOf(id) < 0) dropE.push(id); });
 
   var chain = Promise.resolve();
+  /* expenses go first so a deleted custody is never blocked by its own rows */
+  dropE.forEach(function(id){
+    chain = chain.then(function(){
+      return sbFetch('/rest/v1/expenses?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
+    });
+  });
   dropC.forEach(function(id){
     chain = chain.then(function(){
       return sbFetch('/rest/v1/custodies?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
@@ -1088,17 +1148,6 @@ function pushState(remoteC, remoteE){
   chain = chain.then(function(){
     if (!cRows.length) return null;
     return sbFetch('/rest/v1/custodies?on_conflict=id', { method: 'POST', headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' }, body: cRows });
-  });
-
-  var localE = {};
-  eRows.forEach(function(r){ localE[r.id] = 1; });
-  var tombE = (S.deleted && S.deleted.exp) || [];
-  var dropE = remoteE.map(function(r){ return r.id; }).filter(function(id){ return !localE[id]; });
-  tombE.forEach(function(id){ if (dropE.indexOf(id) < 0) dropE.push(id); });
-  dropE.forEach(function(id){
-    chain = chain.then(function(){
-      return sbFetch('/rest/v1/expenses?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { 'Prefer': 'return=minimal' } });
-    });
   });
   chain = chain.then(function(){
     if (!eRows.length) return null;
