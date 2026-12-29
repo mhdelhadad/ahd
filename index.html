@@ -1052,6 +1052,10 @@ document.addEventListener('click', function(event){
   else if (act === 'p-week') { setPeriodDays(7); }
   else if (act === 'p-month') { setPeriodMonth(); }
   else if (act === 'p-xls') { exportPeriodCsv(); }
+  else if (act === 'p-save') { shareExport(); }
+  else if (act === 'p-dl') { if (!downloadExport()) toast('مش قادر أجهّز التنزيل — استخدم «انسخ البيانات»'); }
+  else if (act === 'p-csv') { if (pendingExport) copyText(pendingExport.csv, 'اتنسخت بيانات الملف — الصقها في إكسل'); }
+  else if (act === 'p-link') { copyText(location.origin + location.pathname, 'اتنسخ لينك التطبيق — افتحه في كروم'); }
   else if (act === 'p-copy') { copyText(periodText(), 'اتنسخ تقرير الفترة'); }
   else if (act === 'p-print') { printPeriod(); }
   else if (act === 'in-toggle') { showIn = !showIn; render(); if (showIn) { var ia = document.getElementById('i-amt'); if (ia) ia.focus(); } }
@@ -1084,8 +1088,8 @@ document.addEventListener('change', function(event){
   else if (el && el.id === 'fl-from') { S.fFrom = el.value || ''; saveState(); refreshList(); }
   else if (el && el.id === 'fl-to') { S.fTo = el.value || ''; saveState(); refreshList(); }
   else if (el && el.id === 'r-month') { S.reportMonth = el.value || ''; saveState(); render(); }
-  else if (el && el.id === 'p-from') { S.pFrom = el.value || ''; saveState(); render(); }
-  else if (el && el.id === 'p-to') { S.pTo = el.value || ''; saveState(); render(); }
+  else if (el && el.id === 'p-from') { S.pFrom = el.value || ''; pendingExport = null; saveState(); render(); }
+  else if (el && el.id === 'p-to') { S.pTo = el.value || ''; pendingExport = null; saveState(); render(); }
 });
 
 document.addEventListener('keydown', function(event){
@@ -1221,6 +1225,7 @@ function periodSectionHtml(){
         '<button class="ghost" type="button" data-act="p-xls">تصدير Excel</button>' +
       '</div>' +
     '</div>' +
+    exportPanelHtml() +
     '<div class="rep-head">' + esc(periodLabel(S.pFrom, S.pTo)) + '</div>' +
     '<div class="totals">' +
       '<div class="trow"><span>العهد المستلمة في الفترة</span><b>' + money(p.received) + '</b></div>' +
@@ -1284,26 +1289,98 @@ function periodCsvRows(){
   p.cats.forEach(function(c){ rows.push(['', '', c.cat, '', '', c.value, '', '', ''].map(csvCell).join(',')); });
   return rows;
 }
-function exportPeriodCsv(){
+/* ===== تصدير Excel: الملف يتجهّز مرة واحدة، وبعدين حفظ/مشاركة/تنزيل ===== */
+var pendingExport = null;
+
+function buildCsvFile(){
   var csv = '\ufeff' + periodCsvRows().join('\r\n');
+  var name = 'تقرير-عهد-' + (S.pFrom || 'البداية') + '_' + (S.pTo || 'النهارده') + '.csv';
+  var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  var file = null;
+  try { file = new File([blob], name, { type: 'text/csv' }); } catch (e) { file = null; }
+  return { csv: csv, name: name, blob: blob, file: file };
+}
+function isAndroid(){ return /Android/i.test(navigator.userAgent || ''); }
+function isWebView(){ return /;\s*wv\)/i.test(navigator.userAgent || ''); }
+function hasNativeSave(){ return !!(window.AhdNative && typeof window.AhdNative.saveFile === 'function'); }
+function canShareFile(f){
+  try { return !!(f && f.file && navigator.canShare && navigator.canShare({ files: [f.file] })); } catch (e) { return false; }
+}
+function base64Utf8(str){
+  var bytes = new TextEncoder().encode(str);
+  var bin = '';
+  for (var i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+function downloadExport(){
+  var f = pendingExport;
+  if (!f) return false;
   try {
-    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    var url = URL.createObjectURL(blob);
+    var url = URL.createObjectURL(f.blob);
     var a = document.createElement('a');
     a.href = url;
-    a.download = 'تقرير-عهد-' + (S.pFrom || 'البداية') + '_' + (S.pTo || 'النهارده') + '.csv';
+    a.download = f.name;
+    a.rel = 'noopener';
     a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
-    setTimeout(function(){ URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 2000);
-    toast('اتنزّل ملف التقرير — افتحه بالإكسل');
-  } catch (e) {
-    toast('مش قادر أنزّل الملف هنا، جرّب «انسخ تقرير الفترة»');
+    setTimeout(function(){ URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 60000);
+    return true;
+  } catch (e) { return false; }
+}
+function shareExport(){
+  var f = pendingExport;
+  if (!f) return;
+  if (canShareFile(f)) {
+    navigator.share({ files: [f.file], title: 'تقرير عهد' }).then(function(){
+      toast('الملف جاهز — اخترتله المكان');
+    }, function(err){
+      if (err && err.name === 'AbortError') return;
+      if (!downloadExport()) toast('مش قادر أفتح المشاركة — استخدم «انسخ البيانات»');
+    });
+    return;
   }
+  if (!downloadExport()) toast('مش قادر أجهّز التنزيل — استخدم «انسخ البيانات»');
+}
+function exportPeriodCsv(){
+  var f;
+  try { f = buildCsvFile(); } catch (e) { toast('مش قادر أجهّز الملف — جرّب «انسخ تقرير الفترة»'); return; }
+  pendingExport = f;
+  if (hasNativeSave()) {
+    try {
+      var saved = window.AhdNative.saveFile(f.name, 'text/csv', base64Utf8(f.csv));
+      if (saved) { render(); toast('الملف اتحفظ في التنزيلات: ' + f.name); return; }
+    } catch (e) {}
+  }
+  if (isAndroid() && canShareFile(f)) { render(); shareExport(); return; }
+  var ok = downloadExport();
+  render();
+  toast(ok ? 'الملف جاهز — لو ملقيتوش، استخدم الزراير تحت' : 'مش قادر أنزّل هنا — استخدم الزراير تحت');
+}
+function exportPanelHtml(){
+  if (!pendingExport) return '';
+  var f = pendingExport;
+  var wv = isWebView() && !hasNativeSave();
+  var hint = wv
+    ? 'التطبيق ده مش بيسمح بحفظ الملفات. اضغط «انسخ البيانات» والصقها في إكسل، أو «انسخ لينك التطبيق» وافتحه في كروم عشان تنزّل الملف.'
+    : 'الملف بيتحفظ في مجلد «التنزيلات» (Downloads) جوه تطبيق «الملفات». ولو اخترت «مشاركة» تقدر تحطه في درايف أو تبعته لنفسك على واتساب.';
+  return '<div class="note" id="export-panel">' +
+    '<b>الملف جاهز:</b> <span style="direction:ltr;display:inline-block">' + esc(f.name) + '</span>' +
+    '<div class="row" style="margin-top:10px">' +
+      '<button type="button" data-act="p-save">حفظ / مشاركة الملف</button>' +
+      '<button class="ghost" type="button" data-act="p-dl">تنزيل</button>' +
+      '<button class="ghost" type="button" data-act="p-csv">انسخ البيانات</button>' +
+      (wv ? '<button class="ghost" type="button" data-act="p-link">انسخ لينك التطبيق</button>' : '') +
+    '</div>' +
+    '<div class="sub" style="margin-top:8px">' + hint + '</div>' +
+  '</div>';
 }
 function setPeriodDays(days){
   S.pTo = todayIso();
   S.pFrom = isoDaysAgo(days - 1);
+  pendingExport = null;
   saveState();
   render();
 }
@@ -1311,6 +1388,7 @@ function setPeriodMonth(){
   var d = new Date();
   S.pFrom = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01';
   S.pTo = todayIso();
+  pendingExport = null;
   saveState();
   render();
 }
