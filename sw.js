@@ -1,5 +1,5 @@
 /* Service worker — عهد المشروع: offline support */
-const VERSION = 'v19-20261229';
+const VERSION = 'v20-20261229';
 const CACHE = 'ahd-' + VERSION;
 const ASSETS = [
   './',

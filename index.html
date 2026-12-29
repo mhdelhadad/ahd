@@ -704,10 +704,12 @@ function shiftYear(delta){
 }
 function openingBalance(state, key){
   var start = String(key || '') + '-01';
+  var mk = String(key || '');
   var bal = 0;
   (state.ahda || []).forEach(function(a){
     var from = a.from ? String(a.from).slice(0, 10) : '';
-    if (!from || from < start) bal += num(a.amount);
+    // قيمة العهدة = رصيد ابتدائي، بتتحسب من الشهر اللي العهدة بدأت فيه (مش إيراد الشهر)
+    if (!from || !mk || monthKey(from) <= mk) bal += num(a.amount);
     (a.rows || []).forEach(function(r){
       var d = r.date ? String(r.date).slice(0, 10) : '';
       if (!d || d >= start) return;
@@ -716,19 +718,10 @@ function openingBalance(state, key){
   });
   return Math.round(bal * 100) / 100;
 }
-function custodyInMonth(state, key){
-  var start = String(key || '') + '-01', end = String(key || '') + '-31';
-  var sum = 0;
-  (state.ahda || []).forEach(function(a){
-    var f = a.from ? String(a.from).slice(0, 10) : '';
-    if (f && f >= start && f <= end) sum += num(a.amount);
-  });
-  return Math.round(sum * 100) / 100;
-}
 function heroHtml(){
   var r = monthlyReport(S, S.reportMonth);
   var opening = openingBalance(S, r.key);
-  var income = Math.round((r.received + custodyInMonth(S, r.key)) * 100) / 100;
+  var income = Math.round(r.received * 100) / 100; // الاستلامات بس، قيمة العهدة بقت في الرصيد الابتدائي
   var end = Math.round((opening + income - r.total) * 100) / 100;
   var avail = Math.round((opening + income) * 100) / 100;
   var pct = avail > 0 ? (r.total / avail) * 100 : null;
