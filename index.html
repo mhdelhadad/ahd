@@ -1601,13 +1601,16 @@ function pushState(remoteC, remoteE){
 
   var localC = {};
   S.ahda.forEach(function(a){ localC[a.id] = 1; });
-  var dropC = remoteC.map(function(r){ return r.id; }).filter(function(id){ return !localC[id]; });
+  /* الحذف بالسحابة يبقى بس للحاجات اللي المستخدم مسحها (tombstones).
+     ممنوع نحذف صف موجود في السحابة لمجرد إنه مش في النسخة المحلية — ده كان بيمسح
+     مصروفات قديمة أول ما حد يسجل دخول من جهاز جديد أو من نسخة لسه بتحمل. */
+  var dropC = [];
   ((S.deleted && S.deleted.ahda) || []).forEach(function(id){ if (dropC.indexOf(id) < 0) dropC.push(id); });
 
   var localE = {};
   eRows.forEach(function(r){ localE[r.id] = 1; });
   var tombE = (S.deleted && S.deleted.exp) || [];
-  var dropE = remoteE.map(function(r){ return r.id; }).filter(function(id){ return !localE[id]; });
+  var dropE = [];
   tombE.forEach(function(id){ if (dropE.indexOf(id) < 0) dropE.push(id); });
 
   var chain = Promise.resolve();
