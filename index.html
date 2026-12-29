@@ -658,6 +658,32 @@ function monthChipsHtml(){
     '<button class="mnav" type="button" data-act="mo-next" aria-label="الشهر التالي">&#8249;</button>' +
   '</div>';
 }
+function needRestoreHtml(){
+  if (session) return '';
+  var rows = 0, cust = 0;
+  (S.ahda || []).forEach(function(a){ rows += (a.rows || []).length; if (!isEmptyAhda(a)) cust++; });
+  if (rows || cust) return '';
+  return '<div class="banner" id="need-restore">' +
+    'مفيش مصروفات محفوظة على الجهاز ده. لو كنت مسجل قبل كده، اكتب الإيميل والباسورد فوق واضغط «دخول» — كل حاجتك هترجع من السحابة زي ما هي.' +
+    '</div>';
+}
+function monthsHintHtml(){
+  var shown = S.reportMonth || currentMonthKey();
+  var all = allMonths(S);
+  var others = all.filter(function(k){ return k !== shown; });
+  if (!others.length) return '';
+  var count = 0;
+  (S.ahda || []).forEach(function(a){
+    (a.rows || []).forEach(function(r){ var k = monthKey(r.date); if (k && k !== shown) count++; });
+  });
+  if (!count) return '';
+  return '<div class="note no-print" id="months-hint" style="margin:10px 2px 0">' +
+    'بتشوف ' + esc(monthLabel(shown)) + ' بس — فيه ' + count + (count === 1 ? ' حركة' : ' حركة') + ' في شهور تانية.' +
+    '<div class="row" style="margin-top:8px">' +
+      '<button class="mini" type="button" data-act="mo-latest">روح لآخر شهر فيه حركات</button>' +
+      '<span class="sub" style="align-self:center">أو استخدم «تقرير فترة» تحت وتحدد أي مدى انت عايزه</span>' +
+    '</div></div>';
+}
 function shiftMonth(delta){
   var key = S.reportMonth || currentMonthKey();
   var p = String(key).split('-');
@@ -682,6 +708,7 @@ function heroHtml(){
   var pct = r.received > 0 ? (r.total / r.received) * 100 : null;
   return '<section class="sec">' +
     monthChipsHtml() +
+    monthsHintHtml() +
     '<div class="hero">' +
       '<div class="hero-label">رصيد الشهر' + (bal < 0 ? ' · عجز' : '') + '</div>' +
       '<div class="hero-bal"><b>' + moneyShort(bal) + '</b><span>جنيه</span></div>' +
@@ -791,6 +818,7 @@ function render(){
       '<span class="sub">' + (session ? 'بيتزامن مع السحابة' : 'محفوظ على الجهاز') + '</span>' +
     '</header>' +
     syncBarHtml() +
+    needRestoreHtml() +
     heroHtml() +
     monthDetailHtml() +
     (!storageOk ? '<div class="banner">المتصفح ده مش بيسمح بالحفظ، فالأرقام هتضيع لو قفلت الصفحة. انسخ الملخص قبل ما تقفل.</div>' : '') +
@@ -1001,6 +1029,7 @@ document.addEventListener('click', function(event){
   else if (act === 'fk-in') { S.fKind = 'in'; saveState(); render(); }
   else if (act === 'fk-exp') { S.fKind = 'exp'; saveState(); render(); }
   else if (act === 'mo-prev') { shiftMonth(-1); }
+  else if (act === 'mo-latest') { var ms = allMonths(S); if (ms.length) { S.reportMonth = ms[0]; saveState(); render(); } }
   else if (act === 'mo-next') { shiftMonth(1); }
   else if (act === 'yr-prev') { shiftYear(-1); }
   else if (act === 'yr-next') { shiftYear(1); }
@@ -1556,7 +1585,11 @@ function mergeIntoState(remoteC, remoteE){
     if (target) { if (!target.rows) target.rows = []; target.rows.push(mapped); }
   });
   if (!S.ahda.length) S.ahda = [emptyAhda('a1')];
-  if (!findMeta(S, S.sel)) S.sel = S.ahda[0].id;
+  var selOk = (S.ahda || []).some(function(a){ return a.id === S.sel; });
+  if (!selOk) {
+    var withRows = (S.ahda || []).filter(function(a){ return (a.rows || []).length; })[0];
+    S.sel = (withRows || S.ahda[0]).id;
+  }
   if (!S.reportMonth) S.reportMonth = defaultReportMonth(S);
 }
 
